@@ -1,0 +1,49 @@
+// Turns rules data into words and card markup.
+import { spec } from '../rules/cards.js';
+import { EFFECTS } from '../rules/effects.js';
+import { hitValue, bonusValue, costOf, moveOf, enemyHit } from '../rules/combat.js';
+import { icon, cardArt } from './art.js';
+
+export const SUIT_NAME = { blade: 'Blade', shield: 'Shield', coin: 'Coin', trick: 'Trick', junk: 'Debt' };
+
+/** Card words. With a run in a fight, numbers show what the card would do right now. */
+export function cardText(card, r) {
+  const s = spec(card), live = r && r.combat && !r.combat.over;
+  if (s.junk) return 'You lost a staked card. This took its place for the fight.';
+  const parts = s.fx.map(f => {
+    let v = f.n;
+    if (live && f.op === 'hit') v = hitValue(r, f);
+    if (live && f.op === 'shield') v = f.n + bonusValue(r, f.bonus);
+    const shown = v > f.n ? `<b class="plus">${v}</b>` : `<b>${v}</b>`;
+    return EFFECTS[f.op].text(f, shown);
+  });
+  if (s.pay) parts.unshift(`Pay ${s.pay} chips.`);
+  if (s.burn) parts.push('<i>Once a fight.</i>');
+  return parts.join(' ');
+}
+export function cardHtml(card, r, { key = '', cls = '', tag = 'button' } = {}) {
+  const s = spec(card), free = card.free;
+  return `<${tag} class="card ${s.suit} ${card.up ? 'improved' : ''} ${card.plays > 1 ? 'gilded' : ''} ${cls}" data-uid="${card.uid ?? ''}" ${tag === 'button' ? 'type="button"' : ''}>
+    ${s.junk ? '' : `<span class="cost ${free ? 'free' : ''}">${costOf(card)}</span>`}
+    ${s.heat ? `<span class="hot">${icon('flame')}<b>${s.heat}</b></span>` : ''}
+    <span class="picbox">${cardArt(card.id)}</span>
+    <span class="name">${s.title}</span>
+    <span class="words"><span>${cardText(card, r)}</span></span>
+    <span class="foot">${icon(s.suit)}${SUIT_NAME[s.suit]}</span>
+    ${card.plays > 1 ? `<span class="times">x${card.plays}</span>` : ''}
+    ${key ? `<kbd>${key}</kbd>` : ''}
+  </${tag}>`;
+}
+/** What an enemy is about to do, as icons with exact numbers. */
+export function intentHtml(r, e) {
+  const m = moveOf(e);
+  const bits = m.fx.map(f => {
+    if (f.op === 'hit') return `<span class="i-hit">${icon('blade')}${enemyHit(r, e, f)}${f.times ? `<small>x${f.times}</small>` : ''}</span>`;
+    if (f.op === 'shield') return `<span class="i-shield">${icon('shield')}${f.n}</span>`;
+    if (f.op === 'power') return `<span class="i-power">${icon('up')}+${f.n}</span>`;
+    if (f.op === 'steal') return `<span class="i-steal">${icon('coin')}-${f.n}</span>`;
+    if (f.op === 'heat') return `<span class="i-heat">${icon('flame')}+${f.n}</span>`;
+    return '';
+  });
+  return `<div class="nums">${bits.join('')}</div><div class="mv">${m.name}</div>`;
+}
