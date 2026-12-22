@@ -23,6 +23,8 @@ function fit() {
   stage.style.transform = `translate(${(innerWidth - 1280 * k) / 2}px,${(innerHeight - 720 * k) / 2}px) scale(${k})`;
 }
 addEventListener('resize', fit); fit();
+// Nothing here may ever scroll, even if the browser tries to bring a focused button into view.
+document.addEventListener('scroll', e => { const t = e.target === document ? document.scrollingElement : e.target; t.scrollTop = t.scrollLeft = 0; }, true);
 
 // ---------- state of the screen ----------
 let R = null;                 // the run (rules own it)
@@ -199,7 +201,7 @@ function layoutHand() {
   const n = H.length, w = 152, room = 800, step = n > 1 ? Math.min(w + 8, (room - w) / (n - 1)) : 0, x0 = (room - (step * (n - 1) + w)) / 2;
   H.forEach((h, i) => {
     const up = sel === h.uid, mid = i - (n - 1) / 2;
-    h.el.style.transform = `translate(${x0 + i * step}px,${up ? -34 : Math.abs(mid) * 3}px) rotate(${up ? 0 : mid * 1.1}deg) scale(${up ? 1.06 : 1})`;
+    h.el.style.transform = `translate(${x0 + i * step}px,${up ? -12 : Math.abs(mid) * 3}px) rotate(${up ? 0 : mid * 1.1}deg) scale(${up ? 1.06 : 1})`;
     h.el.style.zIndex = up ? 50 : i;
     h.el.classList.toggle('sel', up);
   });
@@ -341,6 +343,7 @@ const SHOW = {
     if (was < 3 && e.now >= 3) say('They are on guard. Bets now pay +1.');
     await wait(90);
   },
+  async impatient() { say(`The house is losing patience: hits +${CFG.impatient} every turn.`); await wait(150); },
   async bribe() { say('The floor manager looks the other way.'); },
   async arrive(e) {
     V.foes[e.enemy.id] = { ...e.enemy }; const pit = e.enemy.kind === 'pitboss';
@@ -372,10 +375,12 @@ const SHOW = {
     sfx('win'); shake(9, 350);
     const lines = { hp: `Every enemy takes ${e.amount}`, chips: `+${e.amount} chips`, card: `${b.stake.card ? spec(b.stake.card).title : 'Your card'} ${R.combat.phase === 'player' && !R.combat.over ? 'comes back' : 'comes back next turn'}, free, and plays ${e.amount} times` };
     const el = document.createElement('div'); el.className = 'jackpot';
-    el.innerHTML = `<div class="rays"></div><div class="strip"><small>${betTitle(b)}</small><h1>You win <span>x${b.mult}</span></h1><p>${lines[e.pay]}</p></div>`;
-    stage.append(el);
+    el.innerHTML = '<div class="rays"></div>';
+    const words = document.createElement('div'); words.className = 'jackpot words-only';
+    words.innerHTML = `<div class="strip"><small>${betTitle(b)}</small><h1>You win <span>x${b.mult}</span></h1><p>${lines[e.pay]}</p></div>`;
+    stage.append(el, words);
     burst(640, 330, { n: 70 + 20 * b.mult, shape: 'chip', colors: GOLDS, speed: 820, up: 260, life: 1.4, size: 11 }); burst(from.x, from.y, { n: 30, colors: GOLDS });
-    await wait(1050); el.classList.add('out'); setTimeout(() => el.remove(), 250);
+    await wait(1050); for (const x of [el, words]) { x.classList.add('out'); setTimeout(() => x.remove(), 250); }
     V.bet = null; R.combat.lastResult = `Won: ${betTitle(b)}.`; paintBets();
     if (e.pay === 'hp') for (const x of $$('.foe:not(.gone)')) fly(icon('heart', 'red'), from, spot($('.body', x)), { ms: 260, scale: 1.4 });
     if (e.pay === 'chips') { for (let i = 0; i < 6; i++) setTimeout(() => fly(icon('coin', 'gold'), { x: 640, y: 330 }, spot($('.ch')), { ms: 340, spin: 400 }), i * 45); }
@@ -596,7 +601,7 @@ function endScreen() {
   scene.innerHTML = `${backdrop}<main><h1>${won ? 'Debt cleared' : 'The house wins'}</h1>
     <p class="sub">${won ? 'The doors open. Nobody has ever seen them do that before.' : `${s.killer} finished you in ${f.place}${f.boss ? `, with ${boss.hp} debt left to pay` : ''}.`}</p>
     <div class="recap">${[
-      [`${won ? 6 : R.fight} of 6`, 'fights won'], [`${s.betsWon} of ${s.bets}`, 'bets won'], [s.bestMult ? `x${s.bestMult}` : 'none', 'best payout'], [s.bestHit, 'biggest hit'], [s.topHeat, 'top Heat'], [s.tricks, 'Tricks played'], [s.turns, 'turns']].map(([a, b], i) => `<div style="--i:${i}"><b>${a}</b><span>${b}</span></div>`).join('')}</div>
+      [`${won ? 6 : R.fight}/6`, 'fights won'], [`${s.betsWon}/${s.bets}`, 'bets won'], [s.bestMult ? `x${s.bestMult}` : 'none', 'best payout'], [s.bestHit, 'biggest hit'], [s.topHeat, 'top Heat'], [s.tricks, 'Tricks played'], [s.turns, 'turns']].map(([a, b], i) => `<div style="--i:${i}"><b>${a}</b><span>${b}</span></div>`).join('')}</div>
     ${R.charms.length ? `<div class="had">${R.charms.map(c => `<span>${charmArt(c)}${CHARMS[c].name}</span>`).join('')}</div>` : ''}
     <button class="gold huge" id="again" type="button">Play again <kbd>Enter</kbd></button></main>`;
   const go = once(() => start(false)); $('#again').onclick = go; screenKeys = k => { if (k === 'Enter' || k === ' ') go(); };
@@ -634,7 +639,7 @@ function helpSheet() {
     <p><b>Your turn.</b> Draw 5 cards, spend 3 energy, end the turn. Shield lasts until your next turn.</p>
     <p><b>Bets.</b> Before your first card you may bet on the turn. Win and it pays the multiplier. Lose and the stake is gone. Damage bets count hits that land on Shield.</p>
     <p><b>Stakes.</b> Health wins damage to every enemy. Chips win chips. A card comes back free and plays several times; lose it and an IOU takes its place for the fight.</p>
-    <p><b>Heat.</b> Tricks raise it. A turn without Tricks cools it by ${CFG.coolClean}. A bribe cools it by ${CFG.bribeCool}. It halves after each fight. A guard and the Pit Boss can each come once a fight, and leave when the others fall.</p>
+    <p><b>Heat.</b> Tricks raise it. A turn without Tricks cools it by ${CFG.coolClean}. A bribe cools it by ${CFG.bribeCool}. It halves after each fight. After turn ${CFG.patience}, enemies hit harder every turn. A guard and the Pit Boss can each come once a fight, and leave when the others fall.</p>
     <p><b>Chips.</b> Use them for bets, bribes and Coin cards. Spare chips cut the final boss's Health.</p>
     <div class="keys"><span><kbd>1</kbd> to <kbd>9</kbd> pick a card</span><span><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> pick a bet, then a stake</span><span><kbd>E</kbd> end turn</span><span><kbd>B</kbd> bribe</span><span><kbd>&larr;</kbd><kbd>&rarr;</kbd><kbd>Enter</kbd> choose an enemy</span><span><kbd>Esc</kbd> back</span></div></div>`);
 }

@@ -8,7 +8,7 @@ import { FIGHTS } from '../src/rules/enemies.js';
 import { POOL, SUITS, spec } from '../src/rules/cards.js';
 import { CHARMS } from '../src/rules/charms.js';
 
-const flags = Object.fromEntries(process.argv.slice(2).filter(a => a.startsWith('--')).map(a => { const [k, v] = a.slice(2).split('='); return [k, v ? +v : true]; }));
+const flags = Object.fromEntries(process.argv.slice(2).filter(a => a.startsWith('--')).map(a => { const [k, v] = a.slice(2).split('='); return [k, v ? (isNaN(v) ? v : +v) : true]; }));
 const runs = +(process.argv.slice(2).find(a => /^\d+$/.test(a)) || 400);
 
 if (isMainThread) {

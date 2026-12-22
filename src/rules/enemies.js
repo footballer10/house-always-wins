@@ -43,16 +43,16 @@ export const ENEMIES = {
     }, loop: ['spin', 'wind', 'ball'],
   },
   phone: {
-    name: 'The Snitch', hp: 150,
+    name: 'The Snitch', hp: 155,
     trait: { name: 'Informer', text: 'Its hits grow with your Heat, and it raises your Heat.' },
     moves: {
       call: { name: 'Rings Upstairs', fx: [{ op: 'hit', n: 14 }, { op: 'heat', n: 2 }] },
-      cord: { name: 'Cord Whip', fx: [{ op: 'hit', n: 14, perHeat: 1 }] },
+      cord: { name: 'Cord Whip', fx: [{ op: 'hit', n: 15, perHeat: 1 }] },
       slam: { name: 'Hang Up', fx: [{ op: 'hit', n: 17, perHeat: 1 }, { op: 'shield', n: 8 }] },
     }, loop: ['call', 'cord', 'slam'],
   },
   queen: {
-    name: 'The Queen of Spades', hp: 280, boss: true, ante: 1,
+    name: 'The Queen of Spades', hp: 296, boss: true, ante: 1,
     trait: { name: 'Ante up', text: 'Every turn you do not win a bet, she hits 1 harder.' },
     moves: {
       court: { name: 'Royal Slap', fx: [{ op: 'hit', n: 15 }] },

@@ -18,7 +18,7 @@ let n = 0; const taken = {};
 const shot = async (name, max = 1) => { if ((taken[name] = (taken[name] || 0) + 1) > max) return; await page.screenshot({ path: `${out}/${String(n++).padStart(2, '0')}-${name}.png` }); };
 const state = () => page.evaluate(() => JSON.parse(JSON.stringify(window.__haw.run)));
 const idle = async () => { for (let i = 0; i < 400; i++) { if (!(await page.evaluate(() => window.__haw.busy))) { await page.waitForTimeout(30); if (!(await page.evaluate(() => window.__haw.busy))) return; } await page.waitForTimeout(40); } problems.push('stuck busy'); };
-const moments = async () => { for (const [q, name, max] of [['.jackpot', 'betwon', 2], ['.banner.lost', 'betlost', 1], ['.banner.redb', 'red', 4], ['.vig.red', 'hurt', 1]]) if (await page.$(q)) { await page.waitForTimeout((name === 'betwon' ? 320 : 120) / (opt.speed || 1)); await shot(name, max); } };
+const moments = async () => { for (const [q, name, max] of [['.words-only', 'betwon', 2], ['.banner.lost', 'betlost', 1], ['.banner.redb', 'red', 4], ['.vig.red', 'hurt', 1]]) if (await page.$(q)) { await page.waitForTimeout((name === 'betwon' ? 320 : 120) / (opt.speed || 1)); await shot(name, max); } };
 const settle = async () => { for (let i = 0; i < 160; i++) { await moments(); if (!(await page.evaluate(() => window.__haw.busy))) return idle(); await page.waitForTimeout(60); } };
 await page.goto(pathToFileURL('index.html').href + '?seed=' + seed + (opt.speed ? '&speed=' + opt.speed : ''));
 await page.waitForTimeout(300); await shot('title');

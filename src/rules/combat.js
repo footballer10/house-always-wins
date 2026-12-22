@@ -165,7 +165,7 @@ export function settleBet(r, result) {
     const pay = fightOver ? 'chips' : b.stake.kind;
     const amount = pay === 'chips' ? CFG.chipPay * b.mult : pay === 'hp' ? CFG.bloodPay * b.mult : b.mult;
     emit(r, { t: 'betWon', bet: b, pay, amount });
-    if (b.stake.kind === 'hp') changeHp(r, b.stake.n + (has(r, 'bloodring') ? 3 : 0), 'stake');
+    if (b.stake.kind === 'hp') changeHp(r, b.stake.n + (has(r, 'bloodring') ? 2 : 0), 'stake');
     if (pay === 'chips') addChips(r, amount + (b.stake.kind === 'chips' ? b.stake.n : 0));
     if (pay === 'hp') for (const e of living(r)) hitEnemy(r, e, amount, true);
     if (b.stake.kind === 'card' && !fightOver) {
@@ -188,7 +188,7 @@ export function settleBet(r, result) {
   } else {
     emit(r, { t: 'betLost', bet: b });
     if (b.stake.kind === 'card') { c.burned.push(b.stake.card); c.discard.push({ uid: r.nextUid++, id: 'iou' }); }
-    if (has(r, 'loser')) c.nextEnergy += 2;
+    if (has(r, 'loser')) { c.nextEnergy += 2; c.nextDraw++; }
   }
 }
 function checkBet(r, moment) {
@@ -306,6 +306,10 @@ export function endTurn(r) {
   for (const e of living(r)) {
     const def = ENEMIES[e.kind];
     if (def.ante && !c.wonThisRound) { e.power += def.ante; emit(r, { t: 'power', id: e.id, now: e.power, n: def.ante, ante: true }); }
+  }
+  if (c.turn >= CFG.patience) {
+    emit(r, { t: 'impatient' });
+    for (const e of living(r)) { e.power += CFG.impatient; emit(r, { t: 'power', id: e.id, now: e.power, n: CFG.impatient }); }
   }
   if (r.heat >= CFG.heatWatched) for (const e of living(r)) {
     e.shield += CFG.guardShield; emit(r, { t: 'eshield', id: e.id, now: e.shield, n: CFG.guardShield });

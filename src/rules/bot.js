@@ -85,7 +85,7 @@ export function planTurn(r, style = {}) {
 }
 
 // Rough card preferences, taken from how often decks with each card win.
-export const TASTE = {};
+export const TASTE = { hedge: 5, velvet: 3, pokerface: 5, felt: 5, lielow: 5, chipshot: 5, flick: 5, raise: 4, flurry: 4, whet: 4, talks: 4, spill: 4, tray: 4, sitout: 3, fan: 3, smoke: 5, loaded: 5, winner: 4, bigcut: 5, scratch: 2, hothands: 4, sleight: 3, palm: 3, riffle: 5, allin: 4, purse: 3, insure: 2, fix: 3, palms: 2, quickcut: 1 };
 export function playRun(r, style = {}, rand = Math.random, onTurn) {
   r.events = null;
   let guard = 0;
@@ -103,7 +103,7 @@ export function playRun(r, style = {}, rand = Math.random, onTurn) {
       }
       if (!replanned && !r.combat.over) act(r, { type: 'end' });
     } else if (r.screen === 'card') {
-      const best = r.offer.map((id, i) => [style.randomPicks ? rand() : (TASTE[id] ?? 0) + rand() * 0.02, i]).sort((a, b) => b[0] - a[0])[0][1];
+      const best = r.offer.map((id, i) => [style.randomPicks ? rand() : (style.only ? (CARDS[id].suit === style.only) * 50 : 0) + (TASTE[id] ?? 0) + rand() * 3, i]).sort((a, b) => b[0] - a[0])[0][1];
       act(r, { type: 'card', pick: best });
     } else if (r.screen === 'charm') act(r, { type: 'charm', pick: Math.floor(rand() * r.offer.length) });
     else if (r.screen === 'rest') {
