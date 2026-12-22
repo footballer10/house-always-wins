@@ -37,19 +37,19 @@ for (let step = 0; step < 900; step++) {
     if (c.hand.length > 6) await shot('bighand', 2);
     const a = (opt.reckless && !c.bet && c.hand.findIndex(k => k.id === 'sleeve') >= 0 ? [{ type: 'play', hand: c.hand.findIndex(k => k.id === 'sleeve') }] : planTurn({ ...r, events: null }))[0] || { type: 'end' };
     if (a.type === 'end') await press('e', '#end');
-    else if (a.type === 'bribe') await press('b', '#bribe');
+    else if (a.type === 'bribe') await press('t', '#bribe');
     else if (a.type === 'play') {
       const uid = c.hand[a.hand].uid, q = `#hand .card[data-uid="${uid}"]`;
       await press(String(a.hand + 1), q);
       if (a.target) { // click a card, then a target
         await page.waitForTimeout(140); await shot('aim', 2);
         const alive = c.enemies.filter(e => e.hp > 0);
-        if (opt.keys) { if (alive.length > 1) { for (let i = 0; i < alive.length; i++) { if (await page.$(`.foe.aim[data-id="${a.target}"]`)) break; await page.keyboard.press('ArrowRight'); } await page.keyboard.press('Enter'); } else await page.keyboard.press(String(a.hand + 1)); }
+        if (opt.keys) { if (alive.length > 1) { for (let i = 0; i < alive.length; i++) { if (await page.$(`.foe.aim[data-id="${a.target}"]`)) break; await page.keyboard.press('Tab'); } await page.keyboard.press(String(a.hand + 1)); } else await page.keyboard.press(String(a.hand + 1)); }
         else await page.click(`.foe[data-id="${a.target}"] .body`, { timeout: 3000 });
       }
     } else if (a.type === 'bet') {
-      await press('asd'[a.offer], `[data-slip="${a.offer}"]`); await page.waitForTimeout(120); await shot('stake', 2);
-      await press({ hp: 'a', chips: 's', card: 'd' }[a.stake.kind], `[data-stake="${a.stake.kind}"]`);
+      await press('qwr'[a.offer], `[data-slip="${a.offer}"]`); await page.waitForTimeout(120); await shot('stake', 2);
+      await press({ hp: 'q', chips: 'w', card: 'r' }[a.stake.kind], `[data-stake="${a.stake.kind}"]`);
       if (a.stake.kind === 'card') { await page.waitForTimeout(120); await shot('stakecard'); await press(String(a.stake.hand + 1), `#hand .card[data-uid="${c.hand[a.stake.hand].uid}"]`); }
     }
     await settle();

@@ -12,7 +12,7 @@ export const TIPS = [
   T('heat', g => g.taught && g.r.heat > 0 && g.r.stats.tricks > 0 && !g.c.bet, '#heat .tube', 'left', '<b>Heat.</b> More of it makes bets pay better, and brings trouble. A turn without Tricks cools it by 2.', { ok: true }),
   T('three', g => g.taught && g.c.betsOpen && g.c.offers.length > 1 && g.r.stats.bets > 0, '#bets .slip', 'right', '<b>New bets every turn.</b> Read your hand, then bet first: they close when you play a card.', { until: g => !g.c.betsOpen }),
   T('early', g => g.taught && g.c.betsOpen && g.c.offers.length > 1 && g.r.stats.bets === 0, '#bets .slip', 'right', '<b>Bet before you play.</b> Bets close as soon as you play a card.', { until: g => !g.c.betsOpen }),
-  T('two', g => g.taught && g.c.enemies.filter(e => e.hp > 0).length > 1, '.foe', 'right', '<b>More than one enemy?</b> Click the one you want, or use the arrow keys and Enter.', { ok: true }),
+  T('two', g => g.taught && g.c.enemies.filter(e => e.hp > 0).length > 1, '.foe', 'right', '<b>More than one enemy?</b> Click the one you want, or press Tab to switch, then the number again.', { ok: true }),
   T('bribe', g => g.taught && g.r.heat >= 3 && g.r.chips >= 10 && g.r.fight > 0, '#bribe', 'left', '<b>Too hot?</b> Chips can cool the room. One bribe a turn.', { ok: true }),
   T('called', g => g.taught && g.c.called, '.foe .trait', 'right', 'Each turn she calls a suit. Playing it feeds her Shield, so plan around it.', { ok: true }),
   T('iou', g => g.taught && g.c.hand.some(k => k.id === 'iou'), '#hand .card.junk', 'top', '<b>An IOU.</b> You lost a staked card, so this clogs your deck until the fight ends.', { ok: true }),

@@ -79,7 +79,7 @@ function buildFight() {
         <p data-at="6"><b>6 A guard joins</b>Bets pay +2</p>
         <p data-at="3"><b>3 On guard</b>Enemies +${CFG.guardShield} Shield a turn. Bets pay +1</p>
       </div></div>
-      <button id="bribe" type="button"><b>Bribe</b> <span>${CFG.bribeCost} chips, -${CFG.bribeCool} Heat</span><kbd>B</kbd></button>
+      <button id="bribe" type="button"><b>Bribe</b> <span>${CFG.bribeCost} chips, -${CFG.bribeCool} Heat</span><kbd>T</kbd></button>
     </section>
     <section id="me"><div class="who">${sharpArt()}</div>
       <div class="bar hpbar"><i></i><span></span></div>
@@ -164,14 +164,14 @@ function paintBets(enter) {
     const o = c.offers[slip], m = multOf(o);
     if (stakeCard) box.innerHTML = `<h3>Stake a card</h3><div class="live"><div class="lt">${betTitle(o)}</div><p class="ask">Pick a card from your hand to put in the pot. You cannot play it unless you win.</p><div class="pays"><span class="mult big">x${m}</span><em>${payoff.card(m)}</em></div></div><button class="back" data-back type="button">Back <kbd>Esc</kbd></button>`;
     else box.innerHTML = `<h3>What will you risk?</h3><div class="lt">${betTitle(o)} <span class="mult">x${m}</span></div><div class="stakes">
-      ${[['hp', 'A', 'heart', `${CFG.stakeHp} Health`, R.hp > CFG.stakeHp], ['chips', 'S', 'coin', `${CFG.stakeChips} chips`, R.chips >= CFG.stakeChips], ['card', 'D', 'card', 'A card', c.hand.some(k => !spec(k).junk)]]
+      ${[['hp', 'Q', 'heart', `${CFG.stakeHp} Health`, R.hp > CFG.stakeHp], ['chips', 'W', 'coin', `${CFG.stakeChips} chips`, R.chips >= CFG.stakeChips], ['card', 'R', 'card', 'A card', c.hand.some(k => !spec(k).junk)]]
         .map(([k, key, ic, name, ok]) => `<button type="button" class="stake k-${k}" data-stake="${k}" ${ok ? '' : 'disabled'}><span class="sk">${icon(ic)}<b>${name}</b><kbd>${key}</kbd></span><em>${ok ? payoff[k](m) : 'Not enough'}</em></button>`).join('')}
       </div><button class="back" data-back type="button">Back <kbd>Esc</kbd></button>`;
   } else {
     const open = canBet(R) && !busy;
     const list = c.offers || [];
     if (!list.length) { box.innerHTML = '<h3>Place a bet</h3>'; return; }
-    if (c.betsOpen) box.innerHTML = `<h3>Place a bet</h3><div class="slips">${list.map((o, i) => `<button type="button" class="slip ${o.mult > 2 ? 'bold' : ''}" data-slip="${i}" ${open || busy ? '' : 'disabled'} style="--i:${i}"><kbd>${'ASD'[i]}</kbd><span class="st">${betTitle(o)}</span><span class="mult ${multOf(o) > 3 ? 'big' : ''}">x${multOf(o)}</span></button>`).join('')}</div>${heatBonus(R.heat) ? `<div class="hotpay">${icon('flame')}Heat adds +${heatBonus(R.heat)} to every payout</div>` : ''}`;
+    if (c.betsOpen) box.innerHTML = `<h3>Place a bet</h3><div class="slips">${list.map((o, i) => `<button type="button" class="slip ${o.mult > 2 ? 'bold' : ''}" data-slip="${i}" ${open || busy ? '' : 'disabled'} style="--i:${i}"><kbd>${'QWR'[i]}</kbd><span class="st">${betTitle(o)}</span><span class="mult ${multOf(o) > 3 ? 'big' : ''}">x${multOf(o)}</span></button>`).join('')}</div>${heatBonus(R.heat) ? `<div class="hotpay">${icon('flame')}Heat adds +${heatBonus(R.heat)} to every payout</div>` : ''}`;
     else box.innerHTML = `<h3>No more bets</h3><p class="closed">${c.lastResult || 'Bets close when you play your first card. New ones next turn.'}</p>`;
     if (enter && c.betsOpen) { $$('.slip', box).forEach((s, i) => s.animate([{ transform: 'translateX(-320px) rotate(-6deg)' }, { transform: 'translateX(12px)', offset: 0.7 }, { transform: 'none' }], { duration: 320, delay: i * 60, fill: 'backwards', easing: 'ease-out' })); }
   }
@@ -240,7 +240,7 @@ function paintAim() {
     const all = spec(card).fx.some(f => f.op === 'hit' && f.all);
     if (sum && (on || all)) pre.innerHTML = `<b>-${sum}</b>${sum >= e.hp + e.shield ? '<em>KNOCKOUT</em>' : ''}`;
   }
-  $('#hint').textContent = card ? (foes.length > 1 ? 'Click an enemy, or use the arrow keys and Enter' : `Click the enemy, or press ${H.findIndex(h => h.uid === sel) + 1} again`) : stakeCard ? 'Pick a card to stake: click it or press its number' : '';
+  $('#hint').textContent = card ? (foes.length > 1 ? `Click an enemy, or Tab to switch and ${H.findIndex(h => h.uid === sel) + 1} to play` : `Click the enemy, or press ${H.findIndex(h => h.uid === sel) + 1} again`) : stakeCard ? 'Pick a card to stake: click it or press its number' : '';
 }
 const heatFrom = card => (spec(card).suit === 'trick' && !(R.charms.includes('glove') && !R.combat.tricks) ? spec(card).heat : 0);
 
@@ -383,7 +383,7 @@ const SHOW = {
     await wait(1050); for (const x of [el, words]) { x.classList.add('out'); setTimeout(() => x.remove(), 250); }
     V.bet = null; R.combat.lastResult = `Won: ${betTitle(b)}.`; paintBets();
     if (e.pay === 'hp') for (const x of $$('.foe:not(.gone)')) fly(icon('heart', 'red'), from, spot($('.body', x)), { ms: 260, scale: 1.4 });
-    if (e.pay === 'chips') { for (let i = 0; i < 6; i++) setTimeout(() => fly(icon('coin', 'gold'), { x: 640, y: 330 }, spot($('.ch')), { ms: 340, spin: 400 }), i * 45); }
+    if (e.pay === 'chips') { for (let i = 0; i < 6; i++) setTimeout(() => $('.ch') && fly(icon('coin', 'gold'), { x: 640, y: 330 }, spot($('.ch')), { ms: 340, spin: 400 }), i * 45); }
     await wait(e.pay === 'card' ? 60 : 270);
   },
   async betLost(e) {
@@ -641,7 +641,7 @@ function helpSheet() {
     <p><b>Stakes.</b> Health wins damage to every enemy. Chips win chips. A card comes back free and plays several times; lose it and an IOU takes its place for the fight.</p>
     <p><b>Heat.</b> Tricks raise it. A turn without Tricks cools it by ${CFG.coolClean}. A bribe cools it by ${CFG.bribeCool}. It halves after each fight. After turn ${CFG.patience}, enemies hit harder every turn. A guard and the Pit Boss can each come once a fight, and leave when the others fall.</p>
     <p><b>Chips.</b> Use them for bets, bribes and Coin cards. Spare chips cut the final boss's Health.</p>
-    <div class="keys"><span><kbd>1</kbd> to <kbd>9</kbd> pick a card</span><span><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> pick a bet, then a stake</span><span><kbd>E</kbd> end turn</span><span><kbd>B</kbd> bribe</span><span><kbd>&larr;</kbd><kbd>&rarr;</kbd><kbd>Enter</kbd> choose an enemy</span><span><kbd>Esc</kbd> back</span></div></div>`);
+    <div class="keys"><span><kbd>1</kbd> to <kbd>9</kbd> pick a card</span><span><kbd>Q</kbd><kbd>W</kbd><kbd>R</kbd> pick a bet, then a stake</span><span><kbd>E</kbd> end turn</span><span><kbd>T</kbd> bribe</span><span><kbd>Tab</kbd> switch enemy, then the card's number again</span><span><kbd>Esc</kbd> back</span></div></div>`);
 }
 
 // ---------- clicks and keys ----------
@@ -678,9 +678,10 @@ addEventListener('keydown', ev => {
   if (!inFight()) return void (busy || screenKeys?.(k));
   if (/^[1-9]$/.test(k)) { const c = R.combat.hand[+k - 1]; if (c) pressCard(c.uid); return; }
   if (k === 'e') return pressEnd();
-  if (k === 'b') return pressBribe();
+  if (k === 't' || k === 'b') return pressBribe();
   if (k === 'Escape') return back();
-  if ('asd'.includes(k)) { const i = 'asd'.indexOf(k); return slip !== null && !stakeCard ? pressStake(['hp', 'chips', 'card'][i]) : pressSlip(i); }
+  // Bets sit right under the number row (E, in between, ends the turn). A S D still work.
+  if ('qwrasd'.includes(k)) { const i = 'qwrasd'.indexOf(k) % 3; return slip !== null && !stakeCard ? pressStake(['hp', 'chips', 'card'][i]) : pressSlip(i); }
   if (k === 'ArrowLeft' || k === 'ArrowRight' || k === 'Tab') { const n = living(R).length; aim = (aim + (k === 'ArrowLeft' ? n - 1 : 1)) % n; return paintAim(); }
   if (k === 'Enter' || k === ' ') { if (sel) return busy || fire(); okTip(); }
 });
