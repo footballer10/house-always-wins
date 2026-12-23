@@ -12,6 +12,7 @@ import { makeMap, openStops, LAST_ROW } from '../src/rules/map.js';
 import { STEPS, finishRun, lockedIds, freshMeta, dailyRun, heroOpen } from '../src/rules/unlocks.js';
 import { playRun, planTurn } from '../src/rules/bot.js';
 import { cardPay, enemyHit, moveOf } from '../src/rules/combat.js';
+import { preview } from '../src/rules/preview.js';
 import { CFG } from '../src/rules/config.js';
 
 const card = (id, extra) => ({ uid: Math.floor(Math.random() * 1e9), id, ...extra });
@@ -197,4 +198,24 @@ test('looking ahead never changes the real run, and saved runs load exactly', ()
   const r = table(['quickcut', 'cover', 'sleeve'], dmg(6)); r.events = null; const before = JSON.stringify(r);
   planTurn(r); assert.equal(JSON.stringify(r), before);
   const copy = cloneRun(JSON.parse(before)); act(r, { type: 'end' }); act(copy, { type: 'end' }); assert.deepEqual(copy, r);
+});
+test('the number on a card is exactly what it then does, with any mix of charms and buffs', () => {
+  let checked = 0;
+  for (let k = 0; k < 60; k++) for (const c of ALL_CARDS) {
+    if (c.junk) continue;
+    const r = table([c.id, 'cover'], { ...dmg(999), mult: 2 }, c.hero === 'any' ? 'seer' : c.hero, k % 2 ? ['nickel', 'dime'] : [['queen', 'mirror', 'mask', 'piano'][(k / 2) % 4]]), q = r.combat;
+    const pick = (n, m) => (k * 7 + n * 13) % m;
+    r.charms = Object.keys(CHARMS).filter((_, i) => (i + k) % 4 === 0); r.heat = pick(1, 11); r.chips = 60 + pick(2, 90); r.hp = Math.max(30, r.maxHp - pick(3, 40));
+    Object.assign(q, { nerve: pick(4, 5), rattled: pick(5, 3), echo: k % 5 === 0 ? 1 : 0, grudge: r.hero === 'bouncer' ? pick(6, 10) : 0, shield: pick(7, 20) });
+    q.enemies.forEach((e, i) => { e.mark = pick(8 + i, 4); e.shield = pick(9 + i, 14); e.hp = Math.max(5, e.hp - pick(10, 40)); });
+    if (k % 3 === 0) q.hand[0].plays = 3;
+    if (c.fx.some(f => EFFECTS[f.op].needsBet)) bet(r, 'chips');
+    if (whyNot(r, q.hand[0])) continue;
+    const p = preview(r, q.hand[0].uid), foes = q.enemies.filter(e => e.hp > 0), aim = foes[pick(11, foes.length)], hp = aim.hp;
+    r.events = []; act(r, { type: 'play', hand: 0, target: aim.id });
+    const end = r.events.findIndex(e => e.t === 'betWon'), seen = end < 0 ? r.events : r.events.slice(0, end), hits = seen.filter(e => e.t === 'hit' && e.id === aim.id);
+    assert.equal(p.foes[aim.id]?.n ?? 0, hits.reduce((n, e) => n + e.n, 0), c.id);
+    if (hits.length) { assert.equal(p.foes[aim.id].lands, hp - hits.at(-1).hp, c.id); checked++; }
+  }
+  assert.ok(checked > 1500, 'checked ' + checked);
 });

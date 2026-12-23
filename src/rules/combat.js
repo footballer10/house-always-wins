@@ -395,6 +395,7 @@ export function playCard(r, i, targetId) {
     }
     for (const f of s.fx) {
       if (!mainsLeft(r) && f.op === 'hit') break;
+      emit(r, { t: 'fx', i: s.fx.indexOf(f) });
       EFFECTS[f.op].run(r, f, target);
     }
   }

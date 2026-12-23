@@ -176,3 +176,21 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border-radius: 5
 
 .ends { display: block; margin-top: 3px; font-size: 15px; line-height: 1.15; color: #ffe9b8; } .live .ends { margin-top: 9px; color: #8fe0b9; }
 .news.many { grid-template-columns: 1fr 1fr; } .news.many p { font-size: 16px; padding: 5px 10px; } .news.many p:last-child:nth-child(odd) { grid-column: 1 / -1; } .ending .had.many { font-size: 14px; gap: 4px 14px; max-width: 1060px; }
+
+/* ---- what a card really does ---- */
+.minus { color: #c4242f; }
+.does { position: absolute; right: 2px; bottom: 122px; z-index: 3; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.dmg { display: flex; align-items: center; gap: 2px; height: 31px; padding: 0 7px 0 4px; border-radius: 10px; background: var(--o); border: 3px solid var(--cream); color: #fff; font-size: 17px; } .dmg b { font: 400 21px/1 "Alfa Slab One"; } .dmg em { font: 400 13px/1 "Alfa Slab One"; font-style: normal; margin-left: 3px; }
+.dmg.ko { background: var(--gold); color: var(--o); border-color: #fff; } .dmg.guard { background: #14508f; border-color: #a9d8ff; } .dmg.later { background: #4b1d86; border-color: #d9b8ff; }
+.lands { padding: 1px 6px; border-radius: 7px; background: #14508f; color: #fff; font-size: 13px; font-weight: 700; line-height: 16px; white-space: nowrap; }
+.pre.maybe { opacity: .55; transform: translate(-50%,-50%) scale(.72); } .pre .in { color: #a9d8ff; }
+#hand.slim .card { width: var(--w); border-width: 4px; border-radius: 13px; }
+#hand.slim .picbox { height: 60px; left: 3px; right: 3px; top: 3px; } #hand.slim .does { bottom: 142px; right: 0; }
+#hand.slim .name { top: 65px; height: 32px; font-size: 15px; line-height: 1.05; white-space: normal; display: flex; align-items: center; justify-content: center; }
+#hand.slim .words { top: 99px; height: 89px; left: 3px; right: 3px; padding: 0 2px; line-height: 1.08; } #hand.slim .foot { font-size: 12px; bottom: 0; }
+#hand.slim .dmg { height: 27px; padding: 0 5px 0 2px; } #hand.slim .dmg b { font-size: 18px; } #hand.slim .lands { font-size: 12px; padding: 0 4px; }
+#hand.slim .cost { width: 32px; height: 32px; font-size: 17px; line-height: 25px; left: -6px; } #hand.slim .hot { left: -6px; top: 25px; height: 28px; font-size: 15px; padding: 0 4px 0 1px; } #hand.slim .times { right: -5px; top: 48px; font-size: 20px; padding: 3px 5px; }
+.dmg { white-space: nowrap; }
+#hand .times { top: auto; bottom: -10px; right: -8px; } #hand.slim .times { top: auto; bottom: -8px; right: -5px; }
+#hand.slim .range { padding: 0 5px; } #hand.slim .range b { font-size: 15px; } #hand.slim .range .ic, #hand.slim .range svg, #hand.slim .range em { display: none; }
+#hand.slim .n3 .lands { display: none; } #hand.slim .n3 .dmg { height: 24px; } #hand.slim .n3 .dmg b { font-size: 15px; }

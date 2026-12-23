@@ -10,6 +10,7 @@ import { freshMeta, lockedIds } from '../rules/unlocks.js';
 import { makeMenus } from './menus.js';
 import { BETS, betTitle, betProgress, heatBonus, freshTally } from '../rules/bets.js';
 import { icon, enemyArt, heroArt, charmArt } from './art.js';
+import { preview } from '../rules/preview.js';
 import { cardHtml, intentHtml, SUIT_NAME } from './text.js';
 import { TIPS } from './tips.js';
 import { load, save, drop } from './store.js';
@@ -207,11 +208,22 @@ function makeCard(card, from) {
   H.push(h);
   return h;
 }
+/** Slim cards have narrow lines: shrink the words only as far as each card needs. */
+function fitWords(el, slim) {
+  const box = $('.words', el), text = box.firstElementChild, name = $('.name', el);
+  box.style.fontSize = name.style.fontSize = '';
+  if (!slim) return;
+  for (let s = 14.5; s > 10 && (text.offsetHeight > box.clientHeight || box.scrollWidth > box.clientWidth); s -= 0.5) box.style.fontSize = s + 'px';
+  for (let s = 15; s > 10 && (name.scrollHeight > name.clientHeight || name.scrollWidth > name.clientWidth); s -= 0.5) name.style.fontSize = s + 'px';
+}
 function layoutHand() {
-  const n = H.length, w = 152, room = 800, step = n > 1 ? Math.min(w + 8, (room - w) / (n - 1)) : 0, x0 = (room - (step * (n - 1) + w)) / 2;
+  // Up to five full-size cards; more than that get slimmer, so none ever covers another.
+  const n = H.length, room = 800, slim = n > 5, step = slim ? room / n : 160, w = slim ? step - 9 : 152, x0 = (room - (step * (n - 1) + w)) / 2;
+  const box = $('#hand'); box.classList.toggle('slim', slim); box.style.setProperty('--w', w + 'px');
+  for (const h of H) fitWords(h.el, slim);
   H.forEach((h, i) => {
     const up = sel === h.uid, mid = i - (n - 1) / 2;
-    h.el.style.transform = `translate(${x0 + i * step}px,${up ? -12 : Math.abs(mid) * 3}px) rotate(${up ? 0 : mid * 1.1}deg) scale(${up ? 1.06 : 1})`;
+    h.el.style.transform = `translate(${x0 + i * step}px,${up ? -12 : slim ? 0 : Math.abs(mid) * 3}px) rotate(${up || slim ? 0 : mid * 1.1}deg) scale(${up ? 1.06 : 1})`;
     h.el.style.zIndex = up ? 50 : i;
     h.el.classList.toggle('sel', up);
   });
@@ -233,18 +245,12 @@ function paintAim() {
   const card = sel && R.combat.hand.find(k => k.uid === sel), foes = living(R);
   $('#foes').classList.toggle('aiming', !!card);
   aim = Math.max(0, Math.min(aim, foes.length - 1));
+  const pv = card && preview(R, sel), all = card && spec(card).fx.some(f => f.all);
   for (const el of $$('.foe')) {
-    const e = R.combat.enemies.find(x => x.id === +el.dataset.id), pre = $('.pre', el);
-    const on = card && e && e.hp > 0 && e.id === foes[aim]?.id;
-    el.classList.toggle('aim', !!on);
-    pre.innerHTML = '';
-    if (!card || !e || e.hp <= 0) continue;
-    // Ask the rules what would happen, on a copy, and add up the hits on this enemy.
-    const c = cloneRun({ ...R, events: [], map: null, deck: null, audit: undefined }), me = c.combat.enemies.find(x => x.id === e.id);
-    const all = spec(card).fx.some(f => f.all);
-    act(c, { type: 'play', hand: c.combat.hand.findIndex(k => k.uid === sel), target: all && !on ? foes[aim].id : e.id });
-    const until = c.events.findIndex(x => x.t === 'betWon'), sum = (until < 0 ? c.events : c.events.slice(0, until)).reduce((n, x) => n + (x.t === 'hit' && x.id === e.id ? x.n : 0), 0); void me;
-    if (sum && (on || all)) pre.innerHTML = `<b>-${sum}</b>${sum >= e.hp + e.shield ? '<em>KNOCKOUT</em>' : ''}`;
+    const id = +el.dataset.id, does = pv?.foes[id], on = !!card && id === foes[aim]?.id;
+    el.classList.toggle('aim', on);
+    $('.pre', el).classList.toggle('maybe', !on && !all);
+    $('.pre', el).innerHTML = does ? `<b>-${does.n}</b>${does.ko ? '<em>KNOCKOUT</em>' : does.lands < does.n ? `<em class="in">${does.lands} gets in</em>` : ''}` : '';
   }
   $('#hint').textContent = card ? (foes.length > 1 ? `Click an enemy, or Tab to switch and ${H.findIndex(h => h.uid === sel) + 1} to play` : `Click the enemy, or press ${H.findIndex(h => h.uid === sel) + 1} again`) : stakeCard ? 'Pick a card to stake: click it or press its number' : '';
 }
@@ -594,7 +600,7 @@ function deckSheet() {
 }
 function helpSheet() {
   overlay(`<h2>How it works</h2><div class="help">
-    <p><b>Your turn.</b> Draw 5 cards, spend 3 energy, end the turn. Shield lasts until your next turn.</p>
+    <p><b>Your turn.</b> Draw 5 cards, spend 3 energy, end the turn. Shield lasts until your next turn. The number on each card is its full damage right now, every bonus counted. &ldquo;Gets in&rdquo; is what is left after enemy Shield.</p>
     <p><b>Bets.</b> Before your first card you may bet on the turn. Win and it pays the multiplier. Lose and the stake is gone. Damage bets count hits that land on Shield.</p>
     <p><b>Stakes.</b> Health wins damage to every enemy. Chips win chips. A card comes back free and plays up to ${CFG.cardPlays} times (Tricks add their Heat each time), and spare x pays chips; lose it and an IOU takes its place for the fight. If a bet ends the fight, Health heals you instead, and a card is improved for good at x${CFG.endImprove} or more, or pays chips.</p>
     <p><b>Heat.</b> Tricks raise it. A turn without Tricks cools it by ${CFG.coolClean}. A bribe cools it by ${CFG.bribeCool}. At 10, any more burns you for 2 Health a point. It halves after each fight. After turn ${R ? patience(R) : CFG.patience}, enemies hit harder every turn. A guard and the Pit Boss can each come once a fight, and leave when the others fall.</p>
