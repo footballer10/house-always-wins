@@ -110,6 +110,17 @@ test('killing the last enemy ends the fight, sends guards home and returns an op
   foe(r).hp = 1; act(r, { type: 'play', hand: r.combat.hand.findIndex(c => c.id === 'quickcut'), target: foe(r).id });
   assert.equal(r.combat.over, 'won'); assert.equal(r.hp, HP);
 });
+test('a bet that ends the fight pays something that lasts', () => {
+  const end = (kind, mult, up) => { const r = table(['quickcut', 'cover'], { ...dmg(6), mult }); r.hp = 30; foe(r).hp = 1; r.deck[0].id = 'cover'; r.combat.hand[1] = { ...r.deck[0], up }; if (up) r.deck[0].up = true; bet(r, kind, 1); act(r, { type: 'play', hand: 0 }); assert.equal(r.combat.over, 'won'); return r; };
+  let r = end('hp', 2); assert.equal(r.hp, 30 + CFG.endHeal * 2); assert.equal(r.chips, CHIPS);
+  r = end('chips', 2); assert.equal(r.chips, CHIPS + CFG.chipPay * 2);
+  r = end('card', 3); assert.equal(r.deck[0].up, true); assert.equal(r.chips, CHIPS);
+  r = end('card', 2); assert.ok(!r.deck[0].up); assert.equal(r.chips, CHIPS + CFG.chipPay * 2);
+  r = end('card', 3, true); assert.equal(r.chips, CHIPS + CFG.chipPay * 3, 'already improved, so chips');
+  // won back mid-turn, then the fight ends before it is played
+  r = table(['quickcut', 'quickcut', 'cover'], { ...dmg(6), mult: 3 }); r.combat.hand[2] = { ...r.deck.find(k => k.id === 'cover') }; const uid = r.combat.hand[2].uid;
+  bet(r, 'card', 2); act(r, { type: 'play', hand: 0 }); foe(r).hp = 1; act(r, { type: 'play', hand: 0 }); assert.equal(r.combat.over, 'won'); assert.equal(r.deck.find(k => k.uid === uid).up, true);
+});
 test('a thief gives stolen chips back when knocked out', () => {
   const r = table(['quickcut']); Object.assign(foe(r), { kind: 'nickel', hp: 1, stolen: 5 });
   act(r, { type: 'play', hand: 0 }); assert.equal(r.chips, CHIPS + 5);

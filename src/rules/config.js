@@ -7,6 +7,7 @@ export const CFG = {
   heatMax: 10, heatWatched: 3, heatGuard: 6, heatBoss: 10, heatBurn: 2,
   guardShield: [3, 5, 7],
   patience: 6, impatient: 2, // after this many turns, enemies hit this much harder every turn
+  endHeal: 3, endImprove: 3, // a bet that ends the fight: Health healed per x, and the x at which a staked card improves
   coolClean: 2, bribeCost: 10, bribeCool: 2,
   creditRate: 10,       // chips the Heiress pays per missing energy
   restHeal: 0.4, afterFightHeal: 5, zoneHeal: 0.6,

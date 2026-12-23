@@ -225,6 +225,19 @@ export function placeBet(r, i, stake) {
   emit(r, { t: 'bet', bet: { ...bet } });
   return true;
 }
+/** What a won bet pays when there is nobody left to hit: something that lasts beyond the fight. */
+export function endPrize(r, kind, mult, card) {
+  if (kind === 'hp') return { pay: 'heal', amount: CFG.endHeal * mult };
+  // while the player is still choosing, there is no card yet
+  const own = card && r.deck?.find(k => k.uid === card.uid);
+  if (kind === 'card' && mult >= CFG.endImprove && (!card || (own && !own.up))) return { pay: 'improve', amount: 1 };
+  return { pay: 'chips', amount: chipPay(r) * mult };
+}
+function giveEndPrize(r, { pay, amount }, card) {
+  if (pay === 'heal') heal(r, amount);
+  if (pay === 'chips') addChips(r, amount);
+  if (pay === 'improve') r.deck.find(k => k.uid === card.uid).up = true;
+}
 export function settleBet(r, result) {
   const c = r.combat, b = c.bet;
   if (!b) return;
@@ -234,15 +247,17 @@ export function settleBet(r, result) {
     r.stats.betsWon++; c.betsWon++; c.wonThisRound = true;
     r.stats.bestMult = Math.max(r.stats.bestMult, b.mult);
     const fightOver = !mainsLeft(r);
-    const pay = fightOver ? 'chips' : b.stake.kind;
-    const amount = pay === 'chips' ? chipPay(r) * b.mult : pay === 'hp' ? bloodPay(r) * b.mult : mod(r, 'cardPay', b.mult);
+    const prize = fightOver && endPrize(r, b.stake.kind, b.mult, b.stake.card);
+    const pay = prize ? prize.pay : b.stake.kind;
+    const amount = prize ? prize.amount : pay === 'chips' ? chipPay(r) * b.mult : pay === 'hp' ? bloodPay(r) * b.mult : mod(r, 'cardPay', b.mult);
     emit(r, { t: 'betWon', bet: b, pay, amount });
     if (b.stake.kind === 'hp') changeHp(r, b.stake.n, 'stake');
     fire(r, 'betWon', b);
-    if (pay === 'chips') addChips(r, amount + (b.stake.kind === 'chips' ? b.stake.n : 0));
+    if (b.stake.kind === 'chips') addChips(r, amount + b.stake.n);
+    else if (prize) giveEndPrize(r, prize, b.stake.card);
     if (pay === 'hp') for (const e of living(r)) hitEnemy(r, e, amount, true);
     if (b.stake.kind === 'card' && !fightOver) {
-      const card = { ...b.stake.card, free: true, plays: (b.stake.card.plays || 1) - 1 + amount };
+      const card = { ...b.stake.card, free: true, plays: (b.stake.card.plays || 1) - 1 + amount, prize: b.mult };
       if (c.phase === 'player' && c.hand.length < CFG.handMax) {
         c.hand.push(card);
         emit(r, { t: 'return', card: { ...card } });
@@ -466,6 +481,11 @@ function finish(r) {
   if (c.over) return true;
   if (mainsLeft(r)) return false;
   if (c.bet) settleBet(r, judge(r, 'over') || 'push');
+  // a card won back but never played still pays out
+  for (const card of [...c.hand, ...c.returning]) if (card.prize) {
+    const p = endPrize(r, 'card', card.prize, card);
+    emit(r, { t: 'cashOut', card: { ...card }, ...p }); giveEndPrize(r, p, card); delete card.prize;
+  }
   c.over = 'won';
   fire(r, 'fightEnd');
   emit(r, { t: 'fightWon' });

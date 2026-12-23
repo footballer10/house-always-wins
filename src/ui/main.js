@@ -3,7 +3,7 @@ import { CFG } from '../rules/config.js';
 import { spec, CARDS } from '../rules/cards/index.js';
 import { CHARMS } from '../rules/charms.js';
 import { ENEMIES, ZONES } from '../rules/enemies.js';
-import { living, whyNot, canBet, incoming, stakeHp, bloodPay, chipPay, guardShield, betMult, patience } from '../rules/combat.js';
+import { living, whyNot, canBet, incoming, stakeHp, bloodPay, chipPay, endPrize, guardShield, betMult, patience } from '../rules/combat.js';
 import { HEROES } from '../rules/heroes.js';
 import { LAST_ROW } from '../rules/map.js';
 import { freshMeta, lockedIds } from '../rules/unlocks.js';
@@ -156,6 +156,8 @@ function paintHeat() {
   $('#heat').classList.toggle('hide', quiet);
 }
 const multOf = o => betMult(R, o);
+const endLine = (kind, m, card) => { const p = endPrize(R, kind, m, card); return { heal: `Heal ${p.amount}`, chips: `Win ${p.amount} chips`, improve: 'Improve the card for good' }[p.pay]; };
+const ifEnds = (kind, m, card) => (kind === 'chips' ? '' : `<small class="ends">If it ends the fight: ${endLine(kind, m, card)}</small>`);
 const payoff = { hp: m => `Hit every enemy for ${bloodPay(R) * m}`, chips: m => `Win ${chipPay(R) * m} chips`, card: m => `It returns free and plays ${m} times` };
 function paintBets(enter) {
   const box = $('#bets'), c = R.combat;
@@ -166,14 +168,14 @@ function paintBets(enter) {
     const pot = st.kind === 'hp' ? `${icon('heart')}<b>${st.n} Health</b>` : st.kind === 'chips' ? `${icon('coin')}<b>${st.n} chips</b>` : `${icon('card')}<b>${spec(st.card).title}</b>`;
     box.innerHTML = `<h3>Bet is live</h3><div class="live"><div class="lt">${betTitle(b)}</div><div class="prog"><i></i><span></span></div>
       <div class="pot k-${st.kind}"><small>In the pot</small>${pot}</div>
-      <div class="pays"><span class="mult big">x${b.mult}</span><em>${payoff[st.kind](b.mult)}</em></div>${b.insured ? '<div class="ins">Insured: a loss returns the stake</div>' : ''}</div>`;
+      <div class="pays"><span class="mult big">x${b.mult}</span><em>${payoff[st.kind](b.mult)}</em></div>${ifEnds(st.kind, b.mult, st.card)}${b.insured ? '<div class="ins">Insured: a loss returns the stake</div>' : ''}</div>`;
     paintProgress();
   } else if (slip !== null && c.offers[slip]) {
     const o = c.offers[slip], m = multOf(o);
-    if (stakeCard) box.innerHTML = `<h3>Stake a card</h3><div class="live"><div class="lt">${betTitle(o)}</div><p class="ask">Pick a card from your hand to put in the pot. You cannot play it unless you win.</p><div class="pays"><span class="mult big">x${m}</span><em>${payoff.card(m)}</em></div></div><button class="back" data-back type="button">Back <kbd>Esc</kbd></button>`;
+    if (stakeCard) box.innerHTML = `<h3>Stake a card</h3><div class="live"><div class="lt">${betTitle(o)}</div><p class="ask">Pick a card from your hand to put in the pot. You cannot play it unless you win.</p><div class="pays"><span class="mult big">x${m}</span><em>${payoff.card(m)}</em></div>${ifEnds('card', m)}</div><button class="back" data-back type="button">Back <kbd>Esc</kbd></button>`;
     else box.innerHTML = `<h3>What will you risk?</h3><div class="lt">${betTitle(o)} <span class="mult">x${m}</span></div><div class="stakes">
       ${[['hp', 'Q', 'heart', `${stakeHp(R)} Health`, R.hp > stakeHp(R)], ['chips', 'W', 'coin', `${CFG.stakeChips} chips`, R.chips >= CFG.stakeChips], ['card', 'R', 'card', 'A card', c.hand.some(k => !spec(k).junk)]]
-        .map(([k, key, ic, name, ok]) => `<button type="button" class="stake k-${k}" data-stake="${k}" ${ok ? '' : 'disabled'}><span class="sk">${icon(ic)}<b>${name}</b><kbd>${key}</kbd></span><em>${ok ? payoff[k](m) : 'Not enough'}</em></button>`).join('')}
+        .map(([k, key, ic, name, ok]) => `<button type="button" class="stake k-${k}" data-stake="${k}" ${ok ? '' : 'disabled'}><span class="sk">${icon(ic)}<b>${name}</b><kbd>${key}</kbd></span><em>${ok ? payoff[k](m) : 'Not enough'}</em>${ok ? ifEnds(k, m) : ''}</button>`).join('')}
       </div><button class="back" data-back type="button">Back <kbd>Esc</kbd></button>`;
   } else {
     const open = canBet(R) && !busy;
@@ -388,7 +390,7 @@ const SHOW = {
     const b = e.bet, from = spot($('#bets .live') || $('#bets'));
     await rakeGhost(false);
     sfx('win'); shake(9, 350);
-    const lines = { hp: `Every enemy takes ${e.amount}`, chips: `+${e.amount} chips`, card: `${b.stake.card ? spec(b.stake.card).title : 'Your card'} ${R.combat.phase === 'player' && !R.combat.over ? 'comes back' : 'comes back next turn'}, free, and plays ${e.amount} times` };
+    const lines = { hp: `Every enemy takes ${e.amount}`, chips: `+${e.amount} chips`, heal: `Heal ${e.amount} Health`, improve: `${b.stake.card ? spec(b.stake.card).title : 'Your card'} is improved for good`, card: `${b.stake.card ? spec(b.stake.card).title : 'Your card'} ${R.combat.phase === 'player' && !R.combat.over ? 'comes back' : 'comes back next turn'}, free, and plays ${e.amount} times` };
     const el = document.createElement('div'); el.className = 'jackpot';
     el.innerHTML = '<div class="rays"></div>';
     const words = document.createElement('div'); words.className = 'jackpot words-only';
@@ -401,6 +403,7 @@ const SHOW = {
     if (e.pay === 'chips') { for (let i = 0; i < 6; i++) setTimeout(() => $('.ch') && fly(icon('coin', 'gold'), { x: 640, y: 330 }, spot($('.ch')), { ms: 340, spin: 400 }), i * 45); }
     await wait(e.pay === 'card' ? 60 : 270);
   },
+  async cashOut(e) { const n = spec(e.card).title; await banner(`<h2>${n} cashes in</h2><p>${e.pay === 'improve' ? 'It is improved for good.' : `You never needed it: +${e.amount} chips.`}</p>`, 'small', 900); },
   async betLost(e) {
     const b = e.bet; sfx('lose'); vignette('dark');
     const what = b.stake.kind === 'hp' ? `${b.stake.n} Health` : b.stake.kind === 'chips' ? `${b.stake.n} chips` : spec(b.stake.card).title;
@@ -593,7 +596,7 @@ function helpSheet() {
   overlay(`<h2>How it works</h2><div class="help">
     <p><b>Your turn.</b> Draw 5 cards, spend 3 energy, end the turn. Shield lasts until your next turn.</p>
     <p><b>Bets.</b> Before your first card you may bet on the turn. Win and it pays the multiplier. Lose and the stake is gone. Damage bets count hits that land on Shield.</p>
-    <p><b>Stakes.</b> Health wins damage to every enemy. Chips win chips. A card comes back free and plays several times; lose it and an IOU takes its place for the fight.</p>
+    <p><b>Stakes.</b> Health wins damage to every enemy. Chips win chips. A card comes back free and plays several times; lose it and an IOU takes its place for the fight. If a bet ends the fight, Health heals you instead, and a card is improved for good at x${CFG.endImprove} or more, or pays chips.</p>
     <p><b>Heat.</b> Tricks raise it. A turn without Tricks cools it by ${CFG.coolClean}. A bribe cools it by ${CFG.bribeCool}. At 10, any more burns you for 2 Health a point. It halves after each fight. After turn ${R ? patience(R) : CFG.patience}, enemies hit harder every turn. A guard and the Pit Boss can each come once a fight, and leave when the others fall.</p>
     <p><b>Chips.</b> Use them for bets, bribes and Coin cards. Spend them in shops too. Before each boss, spare chips can cut its Health.</p>
     ${R ? `<p><b>${HEROES[R.hero].name}: ${HEROES[R.hero].perk}.</b> ${HEROES[R.hero].perkText}</p>` : ''}
