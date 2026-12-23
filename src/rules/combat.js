@@ -1,8 +1,9 @@
 // Fight rules. No visuals in here: every change is announced through emit(),
 // which the screen turns into animation and the computer player ignores.
 import { CFG } from './config.js';
-import { spec } from './cards.js';
-import { ENEMIES, FIGHTS } from './enemies.js';
+import { spec, SUITS } from './cards/index.js';
+import { ENEMIES, ZONES } from './enemies.js';
+import { CHARMS } from './charms.js';
 import { EFFECTS } from './effects.js';
 import { makeOffers, freshTally, judge, heatBonus } from './bets.js';
 import { shuffle, int } from './rng.js';
@@ -10,43 +11,67 @@ import { shuffle, int } from './rng.js';
 export const emit = (r, e) => { if (r.events) r.events.push(e); };
 export const has = (r, charm) => r.charms.includes(charm);
 export const living = r => r.combat.enemies.filter(e => e.hp > 0);
+/** Let every charm that listens for this moment act. */
+export function fire(r, moment, arg) { for (const c of r.charms) CHARMS[c].on?.[moment]?.(r, arg); }
+/** Pass a number through every charm that changes it. */
+export function mod(r, what, v) { for (const c of r.charms) if (CHARMS[c].mod?.[what]) v = CHARMS[c].mod[what](r, v); return v; }
+export const stakeHp = r => CFG.stakeHp[r.zone];
+export const bloodPay = r => CFG.bloodPay[r.zone];
+export const chipPay = r => mod(r, 'chipPay', CFG.chipPay);
+export const guardShield = r => CFG.guardShield[r.zone];
+export const patience = r => mod(r, 'patience', CFG.patience);
 const mainsLeft = r => r.combat.enemies.some(e => e.hp > 0 && !ENEMIES[e.kind].called);
 
 // ---------- values ----------
-export function bonusValue(r, b) {
+export function bonusValue(r, b, target) {
   if (!b) return 0;
   const c = r.combat;
   switch (b.kind) {
     case 'bet': return c.bet ? b.n : 0;
     case 'won': return c.lastBet === 'won' ? b.n : 0;
+    case 'streak': return b.n * c.betsWon;
     case 'played': return b.n * c.before;
+    case 'tricks': return b.n * c.tricks;
+    case 'first': return c.before === 0 ? b.n : 0;
+    case 'empty': return c.energy <= 0 ? b.n : 0;
+    case 'low': return target && target.hp <= target.maxHp / 2 ? b.n : 0;
     case 'heat': return b.n * r.heat;
+    case 'grudge': return b.n * c.grudge;
+    case 'omens': return b.n * c.omens.length;
+    case 'hurt': return Math.floor((r.maxHp - r.hp) / b.per) * b.n;
     case 'chips': return Math.floor(r.chips / b.per) * b.n;
     case 'shield': return Math.floor(c.shield / b.per) * b.n;
   }
+  return 0;
 }
 /** A hit before the target's own Mark is added. */
-export function hitValue(r, f) {
-  return f.n + bonusValue(r, f.bonus) + r.combat.nerve + (has(r, 'matchbook') && r.heat >= CFG.heatWatched ? 3 : 0);
+export function hitValue(r, f, target) {
+  return Math.max(0, mod(r, 'hit', f.n + bonusValue(r, f.bonus, target) + r.combat.nerve - r.combat.rattled));
 }
 export function moveOf(e) { return ENEMIES[e.kind].moves[e.move]; }
 export function enemyHit(r, e, f) {
-  return Math.max(0, f.n + e.power + (f.perHeat || 0) * r.heat - e.shaken);
+  return Math.max(0, Math.round(f.n * e.k) + e.power + (f.perHeat || 0) * r.heat - e.shaken);
 }
+/** Enemy Shield and healing scale with the floor's health, gently. */
+export const shieldOf = (e, f) => Math.round(f.n * (1 + (e.k - 1) * 1.6));
 /** Total damage every enemy is about to deal, before your Shield. */
 export function incoming(r) {
   let n = 0;
   for (const e of living(r)) for (const f of moveOf(e).fx) if (f.op === 'hit') n += enemyHit(r, e, f) * (f.times || 1);
   return n;
 }
-export const costOf = card => (card.free ? 0 : spec(card).cost);
+export const costOf = (r, card) => (card.free || (r?.combat?.freeNext && !spec(card).junk) ? 0 : spec(card).cost);
+/** Chips the Heiress would pay to cover missing energy. */
+export const creditFor = (r, card) => (r.hero === 'heiress' ? Math.max(0, costOf(r, card) - r.combat.energy) * CFG.creditRate : 0);
 
 export function whyNot(r, card) {
   const s = spec(card), c = r.combat;
-  if (s.junk) return 'An IOU cannot be played';
-  if (costOf(card) > c.energy) return 'Not enough energy';
-  if (s.pay > r.chips) return `Needs ${s.pay} chips`;
+  if (s.junk && !s.sober) return 'An IOU cannot be played';
+  const credit = creditFor(r, card);
+  if (!credit && costOf(r, card) > c.energy) return 'Not enough energy';
+  if (s.pay + credit > r.chips) return `Needs ${s.pay + credit} chips`;
   if (!c.bet && s.fx.some(f => EFFECTS[f.op].needsBet)) return 'Needs a live bet';
+  if (c.bet && s.fx.some(f => EFFECTS[f.op].needsNoBet)) return 'You already have a live bet';
   return null;
 }
 
@@ -55,10 +80,30 @@ export function addChips(r, n) {
   r.chips = Math.max(0, r.chips + n);
   emit(r, { t: 'chips', now: r.chips, n });
 }
-function changeHp(r, n, why) {
+export function changeHp(r, n, why) {
   const was = r.hp;
   r.hp = Math.max(0, Math.min(r.maxHp, r.hp + n));
   if (r.hp !== was) emit(r, { t: 'hp', now: r.hp, n: r.hp - was, why });
+}
+export const heal = (r, n) => changeHp(r, n, 'heal');
+/** Damage to you that ignores Shield, from enemy traits. */
+export function sting(r, n, id) {
+  const lost = Math.min(r.hp, n);
+  r.hp -= lost; r.combat.tally.hpLost += lost; r.stats.taken += lost;
+  emit(r, { t: 'hurt', id, n, blocked: 0, lost, hp: r.hp, shield: r.combat.shield, sting: true });
+  if (r.hp <= 0) lose(r, id);
+}
+function lose(r, id) {
+  const c = r.combat;
+  if (c.over) return;
+  c.over = 'lost'; r.stats.killer = ENEMIES[c.enemies.find(e => e.id === id)?.kind]?.name || 'The house';
+  emit(r, { t: 'dead' });
+}
+export function addGrudge(r, n) {
+  const c = r.combat, was = c.grudge;
+  if (r.hero !== 'bouncer') return;
+  c.grudge = Math.min(10, c.grudge + n);
+  if (c.grudge !== was) emit(r, { t: 'grudge', now: c.grudge });
 }
 export function gainShield(r, n) {
   const c = r.combat;
@@ -79,6 +124,8 @@ export function hitEnemy(r, e, base, pierce) {
     c.tally.kills++;
     emit(r, { t: 'ko', id: e.id });
     if (e.stolen) addChips(r, e.stolen);
+    if (e.held?.length) { c.discard.push(...e.held.splice(0)); emit(r, { t: 'freed', discard: c.discard.length }); }
+    fire(r, 'ko', e);
   } else if (ENEMIES[e.kind].loop2 && !e.flipped && e.hp <= e.maxHp / 2) {
     e.flipped = true; e.step = 0;
     emit(r, { t: 'flip', id: e.id });
@@ -98,13 +145,24 @@ export function draw(r, n) {
     emit(r, { t: 'draw', card: { ...card }, drawLeft: c.draw.length, discard: c.discard.length });
   }
 }
+/** Draw cards of one suit out of the draw pile. */
+export function fetch(r, suit, n) {
+  const c = r.combat;
+  for (let i = 0; i < n && c.hand.length < CFG.handMax; i++) {
+    const at = c.draw.findIndex(k => spec(k).suit === suit);
+    if (at < 0) return;
+    const card = c.draw.splice(at, 1)[0];
+    c.hand.push(card);
+    emit(r, { t: 'draw', card: { ...card }, drawLeft: c.draw.length, discard: c.discard.length });
+  }
+}
 export function addHeat(r, n) {
   if (!n) return;
   r.heat = Math.min(CFG.heatMax, r.heat + n);
   r.stats.topHeat = Math.max(r.stats.topHeat, r.heat);
   emit(r, { t: 'heat', now: r.heat, n });
   const c = r.combat;
-  if (r.heat >= CFG.heatGuard && !c.guardCame) { c.guardCame = true; spawn(r, 'guard', true); }
+  if (r.heat >= CFG.heatGuard && !c.guardCame) { c.guardCame = true; spawn(r, 'guard', true); fire(r, 'guard'); }
   if (r.heat >= CFG.heatBoss && !c.bossCame) { c.bossCame = true; spawn(r, 'pitboss', true); }
 }
 export function coolHeat(r, n) {
@@ -114,9 +172,12 @@ export function coolHeat(r, n) {
 }
 
 function spawn(r, kind, late) {
-  const def = ENEMIES[kind], c = r.combat;
-  const e = { id: c.nextId++, kind, hp: def.hp, maxHp: def.hp, shield: 0, mark: 0, shaken: 0, power: 0, step: 0, stolen: 0, move: null };
+  const def = ENEMIES[kind], c = r.combat, z = ZONES[r.zone], hard = 1 + 0.08 * (r.level || 0);
+  let hp = Math.round(def.hp * z.hp * hard * (c.kHp || 1));
+  if (late) hp = mod(r, 'guardHp', hp);
+  const e = { id: c.nextId++, kind, k: z.hit * (1 + 0.05 * (r.level || 0)) * (c.kHit || 1), hp, maxHp: hp, shield: Math.round((def.startShield || 0) * z.hp), mark: 0, shaken: 0, power: 0, step: 0, stolen: 0, held: [], move: null };
   c.enemies.push(e);
+  if (def.elite || def.boss || !late) e.step = 0;
   chooseMove(e);
   if (late) emit(r, { t: 'arrive', enemy: { ...e } });
 }
@@ -128,16 +189,24 @@ function chooseMove(e) {
 // ---------- bets ----------
 export function canBet(r) {
   const c = r.combat;
-  return !c.over && !c.bet && c.betsOpen && c.offers.length > 0;
+  return !c.over && c.phase === 'player' && !c.bet && c.betsOpen && c.offers.length > 0;
+}
+export const betMult = (r, offer) => mod(r, 'mult', offer.mult + heatBonus(r.heat));
+export function reopenBets(r) {
+  const c = r.combat;
+  if (c.over || c.bet) return;
+  c.betsOpen = true; c.openUntil = c.before + 2; // the card doing this counts as one
+  c.offers = makeOffers(r); c.betsOpen = c.offers.length > 0;
+  emit(r, { t: 'offers', second: true });
 }
 export function placeBet(r, i, stake) {
   const c = r.combat, offer = c.offers[i];
   if (!canBet(r) || !offer) return false;
-  const bet = { ...offer, mult: offer.mult + heatBonus(r.heat), stake: { kind: stake.kind } };
+  const bet = { ...offer, mult: betMult(r, offer), stake: { kind: stake.kind } };
   if (stake.kind === 'hp') {
-    if (r.hp <= CFG.stakeHp) return false;
-    bet.stake.n = CFG.stakeHp;
-    changeHp(r, -CFG.stakeHp, 'stake');
+    if (r.hp <= stakeHp(r)) return false;
+    bet.stake.n = stakeHp(r);
+    changeHp(r, -stakeHp(r), 'stake');
   } else if (stake.kind === 'chips') {
     if (r.chips < CFG.stakeChips) return false;
     bet.stake.n = CFG.stakeChips;
@@ -148,7 +217,7 @@ export function placeBet(r, i, stake) {
     c.hand.splice(stake.hand, 1);
     bet.stake.card = card;
   } else return false;
-  c.bet = bet; c.betsOpen = false; c.tally = freshTally();
+  c.bet = bet; c.betsOpen = false; c.betsPlaced++; c.tally = freshTally();
   r.stats.bets++;
   emit(r, { t: 'bet', bet: { ...bet } });
   return true;
@@ -159,27 +228,28 @@ export function settleBet(r, result) {
   c.bet = null; c.lastBet = result;
   r.audit?.(b, result);
   if (result === 'won') {
-    r.stats.betsWon++; c.wonThisRound = true;
+    r.stats.betsWon++; c.betsWon++; c.wonThisRound = true;
     r.stats.bestMult = Math.max(r.stats.bestMult, b.mult);
     const fightOver = !mainsLeft(r);
     const pay = fightOver ? 'chips' : b.stake.kind;
-    const amount = pay === 'chips' ? CFG.chipPay * b.mult : pay === 'hp' ? CFG.bloodPay * b.mult : b.mult;
+    const amount = pay === 'chips' ? chipPay(r) * b.mult : pay === 'hp' ? bloodPay(r) * b.mult : mod(r, 'cardPay', b.mult);
     emit(r, { t: 'betWon', bet: b, pay, amount });
-    if (b.stake.kind === 'hp') changeHp(r, b.stake.n + (has(r, 'bloodring') ? 2 : 0), 'stake');
+    if (b.stake.kind === 'hp') changeHp(r, b.stake.n, 'stake');
+    fire(r, 'betWon', b);
     if (pay === 'chips') addChips(r, amount + (b.stake.kind === 'chips' ? b.stake.n : 0));
     if (pay === 'hp') for (const e of living(r)) hitEnemy(r, e, amount, true);
     if (b.stake.kind === 'card' && !fightOver) {
-      const card = { ...b.stake.card, free: true, plays: (b.stake.card.plays || 1) - 1 + b.mult };
+      const card = { ...b.stake.card, free: true, plays: (b.stake.card.plays || 1) - 1 + amount };
       if (c.phase === 'player' && c.hand.length < CFG.handMax) {
         c.hand.push(card);
         emit(r, { t: 'return', card: { ...card } });
       } else c.returning.push(card);
     }
     if (c.phase === 'player' && has(r, 'twoheaded') && !c.secondUsed && mainsLeft(r)) {
-      c.secondUsed = true; c.betsOpen = true; c.offers = makeOffers(r);
+      c.secondUsed = true; c.betsOpen = true; c.openUntil = c.before + (r.hero === 'seer' ? 3 : 2); c.offers = makeOffers(r); c.betsOpen = c.offers.length > 0;
       emit(r, { t: 'offers', second: true });
     }
-  } else if (result === 'push' || b.insured) {
+  } else if (result === 'push' || b.insured || (has(r, 'wishbone') && !c.wishUsed && (c.wishUsed = b.insured = true))) {
     emit(r, { t: 'betPush', bet: b, insured: !!b.insured });
     if (result !== 'push') c.lastBet = 'lost';
     if (b.stake.kind === 'hp') changeHp(r, b.stake.n, 'stake');
@@ -188,7 +258,8 @@ export function settleBet(r, result) {
   } else {
     emit(r, { t: 'betLost', bet: b });
     if (b.stake.kind === 'card') { c.burned.push(b.stake.card); c.discard.push({ uid: r.nextUid++, id: 'iou' }); }
-    if (has(r, 'loser')) { c.nextEnergy += 2; c.nextDraw++; }
+    fire(r, 'betLost', b);
+    for (const e of living(r)) { const g = ENEMIES[e.kind].gloat; if (g) { e.power += g; emit(r, { t: 'power', id: e.id, now: e.power, n: g, gloat: true }); } }
   }
 }
 function checkBet(r, moment) {
@@ -198,22 +269,25 @@ function checkBet(r, moment) {
 }
 
 // ---------- the flow of a fight ----------
-export function startFight(r) {
-  const f = FIGHTS[r.fight];
+/** enc: { enemies, kind, place, line } */
+export function startFight(r, enc) {
   const deck = r.deck.map(k => ({ ...k }));
+  r.enc = enc;
   r.combat = {
-    fight: r.fight, turn: 0, phase: 'player', over: null, energy: 0, shield: 0, nerve: 0, aura: 0, echo: 0,
+    kind: enc.kind, hpIn: r.hp, turn: 0, phase: 'player', over: null, energy: 0, shield: 0, nerve: 0, aura: 0, echo: 0,
+    grudge: 0, grudgeAura: 0, spikes: 0, rattled: 0, income: 0, freeNext: 0, holdShield: false, omens: [],
     draw: shuffle(r, 'fight', deck), hand: [], discard: [], burned: [], returning: [],
-    enemies: [], nextId: 1, called: null, guardCame: false, bossCame: false,
-    offers: [], lastOffers: [], bet: null, betsOpen: false, secondUsed: false, lastBet: null, wonThisRound: false,
-    tally: freshTally(), before: 0, tricks: 0, bribed: false, nextEnergy: 0, nextDraw: 0,
+    enemies: [], nextId: 1, called: null, guardCame: false, bossCame: false, kHp: enc.kHp || 1, kHit: enc.kHit || 1,
+    offers: [], lastOffers: [], bet: null, betsOpen: false, openUntil: 1, secondUsed: false, lastBet: null, wonThisRound: false, betsPlaced: 0, betsWon: 0,
+    tally: freshTally(), before: 0, tricks: 0, bladesPlayed: 0, suits: {}, now: null, bribed: false, nextEnergy: 0, nextDraw: 0,
   };
-  for (const kind of f.enemies) spawn(r, kind);
-  if (r.tutorial && r.fight === 0) stackTutorialDeck(r.combat);
-  if (r.paid) {
+  for (const kind of enc.enemies) spawn(r, kind);
+  if (enc.enemies.length > 1) r.combat.enemies.forEach((e, i) => { if (e.kind === 'match') { e.step = i; chooseMove(e); } });
+  if (r.lesson) stackTutorialDeck(r.combat);
+  if (r.paid && ENEMIES[enc.enemies[0]].boss) {
     const boss = r.combat.enemies[0];
-    boss.hp -= r.paid; // the bar still shows the full debt
-    if (boss.hp <= boss.maxHp / 2) boss.hp = Math.floor(boss.maxHp / 2) + 1;
+    boss.hp = Math.max(Math.floor(boss.maxHp / 2) + 1, boss.hp - r.paid); // the bar still shows the full amount
+    r.paid = 0;
   }
   startTurn(r);
 }
@@ -224,15 +298,27 @@ function stackTutorialDeck(c) {
 function startTurn(r) {
   const c = r.combat;
   c.turn++; c.phase = 'player'; r.stats.turns++;
-  c.shield = 0; c.before = 0; c.tricks = 0; c.echo = 0; c.bribed = false; c.secondUsed = false; c.wonThisRound = false;
-  c.tally = freshTally();
-  c.energy = CFG.energy + c.nextEnergy; c.nextEnergy = 0;
-  emit(r, { t: 'turn', n: c.turn, energy: c.energy });
-  const calls = ENEMIES[FIGHTS[c.fight].enemies[0]].calls;
-  if (calls) { c.called = ['blade', 'shield', 'coin', 'trick'][int(r, 'fight', 4)]; emit(r, { t: 'called', suit: c.called }); }
+  if (!c.holdShield) c.shield = 0;
+  c.holdShield = false; c.spikes = 0; c.freeNext = 0;
+  c.before = 0; c.tricks = 0; c.bladesPlayed = 0; c.suits = {}; c.rainbow = false; c.echo = 0; c.bribed = false; c.secondUsed = false; c.wonThisRound = false; c.now = null;
+  c.openUntil = r.hero === 'seer' ? 2 : 1;
+  c.tally = freshTally(); c.offers = []; c.betsOpen = false;
+  c.energy = mod(r, 'energy', CFG.energy) + c.nextEnergy; c.nextEnergy = 0;
+  emit(r, { t: 'turn', n: c.turn, energy: c.energy, shield: c.shield });
+  if (c.turn === 1) fire(r, 'fightStart');
+  fire(r, 'turnStart');
+  if (c.pendingHeat) { addHeat(r, c.pendingHeat); c.pendingHeat = 0; }
+  const caller = c.enemies.find(e => ENEMIES[e.kind].calls && e.hp > 0);
+  c.called = null;
+  if (caller) { c.called = SUITS[int(r, 'fight', 4)]; emit(r, { t: 'called', suit: c.called }); }
   if (c.aura) gainShield(r, c.aura);
+  if (c.grudgeAura) addGrudge(r, c.grudgeAura);
+  if (c.income) addChips(r, c.income);
+  for (const fx of c.omens.splice(0)) { emit(r, { t: 'omenLands', n: c.omens.length }); for (const f of fx) if (mainsLeft(r) || f.op !== 'hit') EFFECTS[f.op].run(r, f, null); }
+  if (finish(r)) return;
   for (const card of c.returning.splice(0)) { c.hand.push(card); emit(r, { t: 'return', card: { ...card } }); }
-  draw(r, CFG.draw + c.nextDraw); c.nextDraw = 0;
+  draw(r, mod(r, 'draw', CFG.draw) + c.nextDraw); c.nextDraw = 0;
+  c.tally = freshTally();
   c.offers = makeOffers(r); c.betsOpen = c.offers.length > 0;
   emit(r, { t: 'offers' });
 }
@@ -242,21 +328,34 @@ export function playCard(r, i, targetId) {
   if (c.over || c.phase !== 'player' || !card || whyNot(r, card)) return false;
   const s = spec(card);
   const target = c.enemies.find(e => e.id === targetId && e.hp > 0) || living(r)[0];
-  c.betsOpen = false;
-  c.energy -= costOf(card);
+  if (c.before + 1 >= c.openUntil) c.betsOpen = false;
+  const credit = creditFor(r, card), cost = costOf(r, card);
+  if (c.freeNext && !card.free && !s.junk) c.freeNext--;
+  c.energy = Math.max(0, c.energy - cost); c.tally.spent += cost;
   c.hand.splice(i, 1);
   let plays = card.plays || 1;
   if (c.echo) { plays += c.echo; c.echo = 0; }
   emit(r, { t: 'play', uid: card.uid, card: { ...card }, energy: c.energy, target: s.targeted ? target.id : null, plays });
-  if (s.pay) addChips(r, -s.pay);
+  if (s.pay + credit) addChips(r, -(s.pay + credit));
+  c.now = s.suit;
   if (s.suit === 'trick') {
     c.tricks++; r.stats.tricks++;
-    if (!(has(r, 'glove') && c.tricks === 1)) addHeat(r, s.heat);
+    addHeat(r, mod(r, 'heat', s.heat));
   }
   if (c.called === s.suit) {
     const w = c.enemies.find(e => ENEMIES[e.kind].calls && e.hp > 0);
     if (w) { w.shield += ENEMIES[w.kind].calls; emit(r, { t: 'eshield', id: w.id, now: w.shield, n: ENEMIES[w.kind].calls, called: true }); }
   }
+  for (const e of living(r)) {
+    const d = ENEMIES[e.kind];
+    if (d.copycat) { e.shield += d.copycat; emit(r, { t: 'eshield', id: e.id, now: e.shield, n: d.copycat }); }
+    if (d.thorns && s.suit === 'blade') sting(r, d.thorns, e.id);
+    const beat = e.flipped ? d.beat2 : d.beat;
+    if (beat && (c.before + 1) % beat[0] === 0) sting(r, beat[1], e.id);
+    if (c.over) return true;
+  }
+  if (s.suit === 'blade') c.bladesPlayed++;
+  c.suits[s.suit] = 1; c.tally.seq.push(s.suit);
   c.tally.cards++; c.tally.by[s.suit] = (c.tally.by[s.suit] || 0) + 1;
   for (let p = 0; p < plays; p++) {
     if (p) emit(r, { t: 'again', n: p + 1, of: plays });
@@ -265,6 +364,8 @@ export function playCard(r, i, targetId) {
       EFFECTS[f.op].run(r, f, target);
     }
   }
+  c.now = null;
+  fire(r, 'played', s);
   c.before++;
   const spent = { uid: card.uid, id: card.id, up: card.up };
   if (s.burn) c.burned.push(spent); else c.discard.push(spent);
@@ -276,7 +377,7 @@ export function playCard(r, i, targetId) {
 
 export function bribe(r) {
   const c = r.combat;
-  if (c.over || c.phase !== 'player' || c.bribed || r.heat <= 0 || r.chips < CFG.bribeCost) return false;
+  if (has(r, 'blackcard') || c.over || c.phase !== 'player' || c.bribed || r.heat <= 0 || r.chips < CFG.bribeCost) return false;
   c.bribed = true;
   addChips(r, -CFG.bribeCost);
   coolHeat(r, CFG.bribeCool);
@@ -291,28 +392,33 @@ export function endTurn(r) {
   emit(r, { t: 'endTurn' });
   checkBet(r, 'turn');
   if (finish(r)) return true;
-  c.discard.push(...c.hand.splice(0));
+  const kept = c.hand.filter(k => spec(k).keep);
+  c.discard.push(...c.hand.splice(0).filter(k => !kept.includes(k)));
+  c.hand = kept;
   emit(r, { t: 'discardHand', discard: c.discard.length });
   if (!c.tricks) {
-    coolHeat(r, CFG.coolClean);
-    if (has(r, 'halo')) c.nextDraw += 2;
+    coolHeat(r, mod(r, 'clean', CFG.coolClean));
   }
+  fire(r, 'turnEnd');
+  c.rattled = 0;
   for (const e of living(r)) {
     enemyMove(r, e);
-    if (r.hp <= 0) { c.over = 'lost'; r.stats.killer = ENEMIES[e.kind].name; emit(r, { t: 'dead' }); return true; }
+    if (c.over) return true;
+    if (finish(r)) return true;
   }
   checkBet(r, 'round');
   if (finish(r)) return true;
   for (const e of living(r)) {
     const def = ENEMIES[e.kind];
+    if (def.grow) { e.power += def.grow; emit(r, { t: 'power', id: e.id, now: e.power, n: def.grow }); }
     if (def.ante && !c.wonThisRound) { e.power += def.ante; emit(r, { t: 'power', id: e.id, now: e.power, n: def.ante, ante: true }); }
   }
-  if (c.turn >= CFG.patience) {
+  if (c.turn >= patience(r)) {
     emit(r, { t: 'impatient' });
     for (const e of living(r)) { e.power += CFG.impatient; emit(r, { t: 'power', id: e.id, now: e.power, n: CFG.impatient }); }
   }
   if (r.heat >= CFG.heatWatched) for (const e of living(r)) {
-    e.shield += CFG.guardShield; emit(r, { t: 'eshield', id: e.id, now: e.shield, n: CFG.guardShield });
+    e.shield += guardShield(r); emit(r, { t: 'eshield', id: e.id, now: e.shield, n: guardShield(r) });
   }
   if (r.peek) return true; // the computer player only wants to see how this turn ends
   startTurn(r);
@@ -320,24 +426,33 @@ export function endTurn(r) {
 }
 function enemyMove(r, e) {
   const c = r.combat;
-  e.shield = 0;
-  emit(r, { t: 'act', id: e.id, move: e.move });
+  if (!ENEMIES[e.kind].armour) e.shield = 0;
+  emit(r, { t: 'act', id: e.id, move: e.move, shield: e.shield });
   for (const f of moveOf(e).fx) {
     if (f.op === 'hit') {
       for (let i = 0; i < (f.times || 1); i++) {
         const n = enemyHit(r, e, f), blocked = Math.min(c.shield, n), lost = Math.min(r.hp, n - blocked);
         c.shield -= blocked; r.hp -= lost; c.tally.hpLost += lost; r.stats.taken += lost;
         emit(r, { t: 'hurt', id: e.id, n, blocked, lost, hp: r.hp, shield: c.shield });
-        if (r.hp <= 0) return;
+        if (n > 0) addGrudge(r, 1);
+        if (r.hp <= 0) return lose(r, e.id);
+        if (c.spikes) hitEnemy(r, e, c.spikes, true);
+        fire(r, 'hurt', e);
+        if (e.hp <= 0) return;
       }
     } else if (f.op === 'shield') {
-      for (const o of f.all ? living(r) : [e]) { o.shield += f.n; emit(r, { t: 'eshield', id: o.id, now: o.shield, n: f.n }); }
+      const n = shieldOf(e, f);
+      for (const o of f.all ? living(r) : [e]) { o.shield += n; emit(r, { t: 'eshield', id: o.id, now: o.shield, n }); }
     } else if (f.op === 'power') {
       e.power += f.n; emit(r, { t: 'power', id: e.id, now: e.power, n: f.n });
     } else if (f.op === 'steal') {
       const n = Math.min(r.chips, f.n);
       if (n) { e.stolen += n; addChips(r, -n); emit(r, { t: 'steal', id: e.id, n }); }
     } else if (f.op === 'heat') addHeat(r, f.n);
+    else if (f.op === 'rattle') { c.rattled += f.n; emit(r, { t: 'buff', rattled: c.rattled }); }
+    else if (f.op === 'junk') { for (let i = 0; i < f.n; i++) c.discard.push({ uid: r.nextUid++, id: f.id }); emit(r, { t: 'junk', id: e.id, card: f.id, discard: c.discard.length }); }
+    else if (f.op === 'heal') { const was = e.hp; e.hp = Math.min(e.maxHp, e.hp + shieldOf(e, f)); emit(r, { t: 'ehealed', id: e.id, hp: e.hp, n: e.hp - was }); }
+    else if (f.op === 'snatch') { const card = c.draw.pop() || c.discard.pop(); if (card) { e.held.push(card); emit(r, { t: 'snatch', id: e.id, card: { ...card }, drawLeft: c.draw.length, discard: c.discard.length }); } }
   }
   e.shaken = 0;
   chooseMove(e);
@@ -349,6 +464,7 @@ function finish(r) {
   if (mainsLeft(r)) return false;
   if (c.bet) settleBet(r, judge(r, 'over') || 'push');
   c.over = 'won';
+  fire(r, 'fightEnd');
   emit(r, { t: 'fightWon' });
   return true;
 }

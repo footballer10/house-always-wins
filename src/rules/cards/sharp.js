@@ -1,10 +1,7 @@
-// Cards are plain data. `fx` is a list of effects the engine knows how to run
-// (see effects.js); `up` lists what changes when the card is improved.
-// bonus kinds: bet (a bet is live), won (your last bet won), played (per other
-// card this turn), heat (per heat), chips (per `per` chips), shield (per `per` shield)
-export const SUITS = ['blade', 'shield', 'coin', 'trick'];
-
-const list = [
+// The Cardsharp: Tricks and Heat. These were the first cards written, so they spell their data out.
+import { H, S, E, B, T, make } from './kit.js';
+const b = make('sharp', 'blade'), s = make('sharp', 'shield'), c = make('sharp', 'coin'), t = make('sharp', 'trick');
+const early = [
   // ---- starting deck
   { id: 'quickcut', name: 'Quick Cut', suit: 'blade', cost: 1, starter: 4, fx: [{ op: 'hit', n: 6 }], up: { fx: [{ op: 'hit', n: 10 }] } },
   { id: 'cover', name: 'Take Cover', suit: 'shield', cost: 1, starter: 3, fx: [{ op: 'shield', n: 6 }], up: { fx: [{ op: 'shield', n: 10 }] } },
@@ -48,25 +45,14 @@ const list = [
   { id: 'hothands', name: 'Hot Hands', suit: 'trick', cost: 1, heat: 2, fx: [{ op: 'hit', n: 8, bonus: { kind: 'heat', n: 2 } }], up: { fx: [{ op: 'hit', n: 9, bonus: { kind: 'heat', n: 3 } }] } },
   { id: 'spill', name: 'Spilled Drink', suit: 'trick', cost: 1, heat: 2, fx: [{ op: 'shake', n: 4, all: true }, { op: 'hit', n: 6, all: true }], up: { fx: [{ op: 'shake', n: 5, all: true }, { op: 'hit', n: 9, all: true }] } },
 
-  // ---- not collectable
-  { id: 'iou', name: 'IOU', suit: 'junk', cost: 0, junk: true, fx: [] },
 ];
-
-export const CARDS = Object.fromEntries(list.map(c => [c.id, c]));
-export const POOL = list.filter(c => !c.starter && !c.junk).map(c => c.id);
-export const STARTER = list.flatMap(c => Array(c.starter || 0).fill(c.id));
-
-const cache = new Map();
-/** The working numbers of a card in play, with improvements applied. */
-export function spec(card) {
-  const key = card.up ? card.id + '+' : card.id;
-  let s = cache.get(key);
-  if (!s) {
-    const base = CARDS[card.id];
-    s = { heat: 0, pay: 0, ...base, ...(card.up ? base.up : {}) };
-    s.targeted = s.fx.some(f => ['hit', 'mark', 'shake'].includes(f.op) && !f.all);
-    s.title = base.name + (card.up ? '+' : '');
-    cache.set(key, s);
-  }
-  return s;
-}
+export default [
+  ...early.map(card => ({ hero: 'sharp', ...card, rare: ['fix', 'bigcut'].includes(card.id) })),
+  b('acehigh', 'Ace High', 1, 'card 65 38 0 spade 1.4', [H(6, { bonus: B('tricks', 5) })], [H(9, { bonus: B('tricks', 6) })]),
+  b('fifthace', 'Fifth Ace', 2, 'card 36 40 -30 spade|card 56 36 -10 heart|card 76 36 10 spade|card 96 40 30 heart', [H(5, T(5))], [H(6, T(5))], { rare: true }),
+  s('alibi', 'Airtight Alibi', 1, 'bubble 65 34', [S(5, B('tricks', 4))], [S(7, B('tricks', 5))]),
+  c('launder', 'Clean the Money', 1, 'bill 45 38|puff 92 42', [E('chips', 6, { bonus: B('heat', 2) }), E('cool', 2)], [E('chips', 10, { bonus: B('heat', 2) }), E('cool', 3)]),
+  t('coldhands', 'Cold Deck', 1, 'ice 45 38|card 92 38 12 spade', [E('polish'), E('draw', 1)], [E('polish'), E('draw', 2)], { heat: 2 }),
+  t('burnout', 'Burn the Evidence', 1, 'flame 65 38', [E('burnheat', 4)], [E('burnheat', 5)], { rare: true }),
+  t('marked2', 'Whole Marked Deck', 1, 'card 40 40 -12 star|card 65 36 0 star|card 90 40 12 star', [E('mark', 2, { all: true }), E('draw', 1)], [E('mark', 3, { all: true }), E('draw', 1)], { heat: 2 }),
+];
