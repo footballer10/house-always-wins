@@ -50,6 +50,7 @@ const BANK = {
   flip: () => { hiss(0.5, { f: 300, to: 3500, vol: 0.3 }); tone(110, 0.8, { type: 'sawtooth', to: 220, vol: 0.18 }); },
   fanfare: () => [392, 523, 659, 784, 659, 1047].forEach((f, i) => tone(f, 0.28, { vol: 0.25, at: i * 0.11 })),
   death: () => [330, 294, 247, 196, 131].forEach((f, i) => tone(f, 0.4, { type: 'sawtooth', vol: 0.12, at: i * 0.19 })),
+  step: () => { hiss(0.08, { f: 500, vol: 0.3 }); hiss(0.08, { f: 420, vol: 0.3, at: 0.17 }); },
   pick: () => { tone(523, 0.1, { vol: 0.2 }); tone(784, 0.18, { vol: 0.2, at: 0.07 }); },
 };
 export function play(name, arg) { if (!ctx || sound.muted) return; try { BANK[name]?.(arg); } catch { /* sound is never worth a crash */ } }

@@ -52,6 +52,8 @@ export default [
   b('fifthace', 'Fifth Ace', 2, 'card 36 40 -30 spade|card 56 36 -10 heart|card 76 36 10 spade|card 96 40 30 heart', [H(5, T(5))], [H(6, T(5))], { rare: true }),
   s('alibi', 'Airtight Alibi', 1, 'bubble 65 34', [S(5, B('tricks', 4))], [S(7, B('tricks', 5))]),
   c('launder', 'Clean the Money', 1, 'bill 45 38|puff 92 42', [E('chips', 6, { bonus: B('heat', 2) }), E('cool', 2)], [E('chips', 10, { bonus: B('heat', 2) }), E('cool', 3)]),
+  b('undercut', 'Undercut', 1, 'card 44 38 -20 spade|knife 90 38 30', [H(7, { bonus: B('heat', 1) })], [H(10, { bonus: B('heat', 1) })]),
+  s('poise', 'Perfect Poise', 1, 'hat 65 44|star 104 22', [S(5, B('heat', 1)), E('cool', 1)], [S(8, B('heat', 1)), E('cool', 1)]),
   t('coldhands', 'Cold Deck', 1, 'ice 45 38|card 92 38 12 spade', [E('polish'), E('draw', 1)], [E('polish'), E('draw', 2)], { heat: 2 }),
   t('burnout', 'Burn the Evidence', 1, 'flame 65 38', [E('burnheat', 4)], [E('burnheat', 5)], { rare: true }),
   t('marked2', 'Whole Marked Deck', 1, 'card 40 40 -12 star|card 65 36 0 star|card 90 40 12 star', [E('mark', 2, { all: true }), E('draw', 1)], [E('mark', 3, { all: true }), E('draw', 1)], { heat: 2 }),

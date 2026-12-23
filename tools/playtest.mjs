@@ -1,10 +1,10 @@
 // Plays the built game in a real browser with real clicks and key presses, using
 // the computer player's plans, and saves screenshots. Usage:
-//   node tools/playtest.mjs <seed> <outDir> [--keys] [--lesson] [--reckless] [--w=1280 --h=720]
+//   node tools/playtest.mjs <seed> <outDir> [--keys] [--lesson] [--reckless] [--hero=sharp] [--level=N] [--daily] [--w=1280 --h=720]
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { planTurn } from '../src/rules/bot.js';
+import { planTurn, menuAction } from '../src/rules/bot.js';
 const { chromium } = createRequire('/opt/x.js')('playwright');
 const [seed = 'A1', out = 'shots'] = process.argv.slice(2).filter(a => !a.startsWith('--'));
 const opt = Object.fromEntries(process.argv.slice(2).filter(a => a.startsWith('--')).map(a => { const [k, v] = a.slice(2).split('='); return [k, v ?? true]; }));
@@ -20,18 +20,21 @@ const state = () => page.evaluate(() => JSON.parse(JSON.stringify(window.__haw.r
 const idle = async () => { for (let i = 0; i < 400; i++) { if (!(await page.evaluate(() => window.__haw.busy))) { await page.waitForTimeout(30); if (!(await page.evaluate(() => window.__haw.busy))) return; } await page.waitForTimeout(40); } problems.push('stuck busy'); };
 const moments = async () => { for (const [q, name, max] of [['.words-only', 'betwon', 2], ['.banner.lost', 'betlost', 1], ['.banner.redb', 'red', 4], ['.vig.red', 'hurt', 1]]) if (await page.$(q)) { await page.waitForTimeout((name === 'betwon' ? 320 : 120) / (opt.speed || 1)); await shot(name, max); } };
 const settle = async () => { for (let i = 0; i < 160; i++) { await moments(); if (!(await page.evaluate(() => window.__haw.busy))) return idle(); await page.waitForTimeout(60); } };
+const heroes = ['sharp', 'bouncer', 'heiress', 'seer'], fresh = opt.lesson;
+if (!fresh) await page.addInitScript(l => { if (!localStorage.getItem('haw.meta')) { localStorage.setItem('haw.taught', '1'); localStorage.setItem('haw.meta', JSON.stringify({ runs: 5, wins: 1, points: 300, bosses: 2, levels: { sharp: l, bouncer: l, heiress: l, seer: l }, best: {}, daily: {} })); } }, +(opt.level || 0));
 await page.goto(pathToFileURL('index.html').href + '?seed=' + seed + (opt.speed ? '&speed=' + opt.speed : ''));
 await page.waitForTimeout(300); await shot('title');
 const t0 = Date.now();
-await page.keyboard.press(opt.lesson ? 'Enter' : 'l');
+await page.keyboard.press('Enter');
+if (!fresh) { await page.waitForTimeout(200); await page.keyboard.press(String(heroes.indexOf(opt.hero || 'sharp') + 1)); await page.waitForTimeout(200); await shot('heroes'); await page.keyboard.press(opt.daily ? 'd' : 'Enter'); }
 await page.waitForTimeout(500); await shot('intro'); await idle();
 const press = async (key, sel) => (opt.keys || !sel ? page.keyboard.press(key) : page.click(sel, { timeout: 3000 }));
-for (let step = 0; step < 900; step++) {
+for (let step = 0; step < 2500; step++) {
   const r = await state();
   if (r.screen === 'won' || r.screen === 'lost') break;
   if (r.screen === 'fight') {
     const c = r.combat;
-    if (c.turn === 1 && c.before === 0 && !c.bet) await shot('fight' + (r.fight + 1));
+    if (c.turn === 1 && c.before === 0 && !c.bet) await shot('fight-' + c.enemies.map(e => e.kind).join('+'));
     if (await page.evaluate(() => !document.querySelector('#tip').hidden)) { await shot('tip', 14); const ok = await page.$('[data-ok]'); if (ok) { await press(' ', '[data-ok]'); await page.waitForTimeout(80); continue; } }
     if (c.enemies.filter(e => e.hp > 0).length > 1) await shot('crowd' + c.enemies.filter(e => e.hp > 0).length, 1);
     if (c.hand.length > 6) await shot('bighand', 2);
@@ -57,19 +60,27 @@ for (let step = 0; step < 900; step++) {
     if (now.screen === 'fight' && now.combat.bet) await shot('livebet', 2);
     if (JSON.stringify(now) === JSON.stringify(r)) { problems.push('no effect: ' + JSON.stringify(a)); await shot('noeffect', 3); break; }
   } else {
-    await page.waitForTimeout(650); await shot(r.screen, 2);
-    if (r.screen === 'rest') {
-      if (r.hp < 36) await press('1', '.heal');
-      else { await press('2', '.imp'); await page.waitForTimeout(250); await shot('improve'); if (opt.keys) { await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); } else { await page.click('.mini:nth-child(3)'); await page.click('#yes'); } await page.waitForTimeout(700); }
-    } else if (r.screen === 'toll') await press('1', '.paydebt');
-    else if (r.screen === 'card') await press('1', '.offer .card');
-    else await press('2', '.charmcard:nth-child(2)');
+    await page.waitForTimeout(r.screen === 'map' ? 200 : 450); await shot(r.screen + (r.screen === 'map' ? r.zone + 1 : r.screen === 'event' ? '-' + r.offer + (r.result ? '-end' : '') : ''), 2);
+    if (r.screen === 'map' && !taken.deck && r.deck.length > 14) { await page.keyboard.press('v'); await page.waitForTimeout(150); await shot('deck'); await page.keyboard.press('Escape'); }
+    const a = menuAction(r), open = r.at ? (r.map[r.at.row][r.at.i].to) : r.map[0].map(n => n.i);
+    if (a.type === 'go') await press(String(open.indexOf(a.stop) + 1), `[data-go="${a.stop}"]`);
+    else if (a.type === 'arrived') await press('Enter', '#go');
+    else if (a.type === 'card') await press(a.pick === null ? '0' : String(a.pick + 1), a.pick === null ? '#skip' : `.offer .card:nth-child(${a.pick + 1})`);
+    else if (a.type === 'charm') await press(String(a.pick + 1), `.charmcard:nth-child(${a.pick + 1})`);
+    else if (a.type === 'heal') await press('1', '.heal');
+    else if (a.type === 'practice') await press('2', '.imp');
+    else if (a.type === 'pick') { if (opt.keys) { await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); } else { await page.click('.mini:last-child'); await page.click('#yes'); } }
+    else if (a.type === 'buy') { await press(String(a.item + 1), `[data-buy="${a.item}"]`); if (r.offer[a.item].kind === 'remove') { await page.waitForTimeout(200); await shot('remove'); await press('Enter', '#yes'); } }
+    else if (a.type === 'done') await press('Enter', r.screen === 'shop' ? '#leave' : '#go');
+    else if (a.type === 'choose') await press(String(a.pick + 1), `.opt:nth-child(${a.pick + 1})`);
+    else if (a.type === 'toll') await press('1', '.paydebt');
     await page.waitForTimeout(600); await settle();
+    if (JSON.stringify(await state()) === JSON.stringify(r)) { problems.push('menu stuck: ' + r.screen + JSON.stringify(a)); await shot('stuck'); break; }
   }
 }
 await page.waitForTimeout(900); await shot('end');
 const r = await state();
-console.log(seed, r.screen, 'fight', r.fight + 1, 'turns', r.stats.turns, 'seconds', ((Date.now() - t0) / 1000).toFixed(0), 'problems', problems.length, problems.slice(0, 5));
+console.log(seed, r.hero, r.screen, 'floor', r.zone + 1, 'fights', r.fights, 'turns', r.stats.turns, 'seconds', ((Date.now() - t0) / 1000).toFixed(0), 'problems', problems.length, problems.slice(0, 5));
 await page.keyboard.press('Enter'); await page.waitForTimeout(400);
-console.log('play again ->', (await state()).screen, 'fight', (await state()).fight + 1);
+await shot('again'); await page.keyboard.press('Enter'); await page.waitForTimeout(400); console.log('play again ->', (await state()).screen);
 await browser.close();

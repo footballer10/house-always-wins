@@ -13,7 +13,10 @@ export const TIPS = [
   T('three', g => g.taught && g.c.betsOpen && g.c.offers.length > 1 && g.r.stats.bets > 0, '#bets .slip', 'right', '<b>New bets every turn.</b> Read your hand, then bet first: they close when you play a card.', { until: g => !g.c.betsOpen }),
   T('early', g => g.taught && g.c.betsOpen && g.c.offers.length > 1 && g.r.stats.bets === 0, '#bets .slip', 'right', '<b>Bet before you play.</b> Bets close as soon as you play a card.', { until: g => !g.c.betsOpen }),
   T('two', g => g.taught && g.c.enemies.filter(e => e.hp > 0).length > 1, '.foe', 'right', '<b>More than one enemy?</b> Click the one you want, or press Tab to switch, then the number again.', { ok: true }),
-  T('bribe', g => g.taught && g.r.heat >= 3 && g.r.chips >= 10 && g.r.fight > 0, '#bribe', 'left', '<b>Too hot?</b> Chips can cool the room. One bribe a turn.', { ok: true }),
+  T('bribe', g => g.taught && g.r.heat >= 3 && g.r.chips >= 10 && g.r.fights > 0, '#bribe', 'left', '<b>Too hot?</b> Chips can cool the room. One bribe a turn.', { ok: true }),
   T('called', g => g.taught && g.c.called, '.foe .trait', 'right', 'Each turn she calls a suit. Playing it feeds her Shield, so plan around it.', { ok: true }),
+  T('grudge', g => g.r.hero === 'bouncer' && g.c.grudge > 0, '#me .buffs', 'right', '<b>Grudge.</b> You gain 1 for every hit you take or block. Cards like Payback spend it.', { ok: true }),
+  T('credit', g => g.r.hero === 'heiress' && g.c.energy === 0 && g.r.chips >= 10, '#hand .card.ready', 'top', '<b>Good credit.</b> Out of energy? You can still play cards: 10 chips for each point you are missing.', { ok: true }),
+  T('seer', g => g.r.hero === 'seer' && g.c.betsOpen && !g.c.before, '#bets .slip', 'right', '<b>Second sight.</b> You may play one card before you bet. Cards marked Next turn do their work when your next turn starts.', { ok: true }),
   T('iou', g => g.taught && g.c.hand.some(k => k.id === 'iou'), '#hand .card.junk', 'top', '<b>An IOU.</b> You lost a staked card, so this clogs your deck until the fight ends.', { ok: true }),
 ];

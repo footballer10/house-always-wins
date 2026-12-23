@@ -1,11 +1,15 @@
-import { newRun, act, tollValue } from '../rules/run.js';
+import { newRun, act, cloneRun } from '../rules/run.js';
 import { CFG } from '../rules/config.js';
-import { spec, CARDS } from '../rules/cards.js';
+import { spec, CARDS } from '../rules/cards/index.js';
 import { CHARMS } from '../rules/charms.js';
-import { ENEMIES, FIGHTS } from '../rules/enemies.js';
-import { living, whyNot, canBet, hitValue, incoming } from '../rules/combat.js';
+import { ENEMIES, ZONES } from '../rules/enemies.js';
+import { living, whyNot, canBet, incoming, stakeHp, bloodPay, chipPay, guardShield, betMult, patience } from '../rules/combat.js';
+import { HEROES } from '../rules/heroes.js';
+import { LAST_ROW } from '../rules/map.js';
+import { freshMeta, lockedIds } from '../rules/unlocks.js';
+import { makeMenus } from './menus.js';
 import { BETS, betTitle, betProgress, heatBonus, freshTally } from '../rules/bets.js';
-import { icon, enemyArt, sharpArt, charmArt, logoArt } from './art.js';
+import { icon, enemyArt, heroArt, charmArt } from './art.js';
 import { cardHtml, intentHtml, SUIT_NAME } from './text.js';
 import { TIPS } from './tips.js';
 import { load, save, drop } from './store.js';
@@ -47,7 +51,8 @@ function snapshot() {
   const c = R.combat;
   return {
     hp: R.hp, chips: R.chips, heat: R.heat, energy: c.energy, shield: c.shield, nerve: c.nerve, aura: c.aura, echo: c.echo, bet: c.bet,
-    tally: { ...c.tally, by: { ...c.tally.by } }, drawN: c.draw.length, discN: c.discard.length,
+    grudge: c.grudge, spikes: c.spikes, rattled: c.rattled, income: c.income, freeNext: c.freeNext, holdShield: c.holdShield, omens: c.omens.length,
+    tally: { ...c.tally, by: { ...c.tally.by }, seq: [...c.tally.seq] }, drawN: c.draw.length, discN: c.discard.length,
     foes: Object.fromEntries(c.enemies.map(e => [e.id, { ...e }])),
   };
 }
@@ -55,33 +60,34 @@ const persist = () => { try { save('run', JSON.stringify({ ...R, events: [], aud
 
 // ---------- shared pieces ----------
 function topBar() {
-  const f = FIGHTS[R.fight];
+  const row = R.at?.row ?? -1, few = R.charms.length <= 3;
   return `<header id="top">
-    <div class="place"><b>${f.place}</b><span class="pips">${FIGHTS.map((x, i) => `<i class="${i < R.fight ? 'done' : i === R.fight ? 'now' : ''} ${x.boss ? 'boss' : ''}"></i>`).join('')}</span></div>
-    <div class="charms">${R.charms.map(c => `<span class="charm" id="ch-${c}">${charmArt(c)}<em>${CHARMS[c].short}</em></span>`).join('')}</div>
-    <div class="tools"><button id="b-deck" type="button">${icon('card')}Deck <kbd>V</kbd></button><button id="b-help" type="button">Help <kbd>H</kbd></button><button id="b-mute" type="button" aria-label="Sound">${icon(sound.muted ? 'mute' : 'sound')}<kbd>M</kbd></button></div>
+    <div class="place"><b>${ZONES[R.zone].name}</b><span class="pips">${Array.from({ length: LAST_ROW + 1 }, (_, i) => `<i class="${i < row ? 'done' : i === row ? 'now' : ''} ${i === LAST_ROW ? 'boss' : ''}"></i>`).join('')}</span></div>
+    <div class="charms">${R.charms.map(c => `<span class="charm" id="ch-${c}" title="${CHARMS[c].text}">${charmArt(c)}${few ? `<em>${CHARMS[c].short}</em>` : ''}</span>`).join('')}</div>
+    <div class="tools"><button id="b-deck" type="button">${icon('card')}Deck${R.charms.length ? ' and charms' : ''} <kbd>V</kbd></button><button id="b-help" type="button">Help <kbd>H</kbd></button>${muteButton()}</div>
   </header>`;
 }
+const muteButton = () => `<button id="b-mute" type="button" aria-label="Sound">${icon(sound.muted ? 'mute' : 'sound')}<kbd>M</kbd></button>`;
 const backdrop = `<div class="velvet"></div><div class="lamp"></div><div class="felt"></div><div class="drape l"></div><div class="drape r"></div>`;
 
 // ---------- fight screen ----------
 function buildFight() {
   sel = null; slip = null; stakeCard = false; ghost = null; H = []; screenKeys = null; aim = 0;
   V = snapshot();
-  scene.className = 'fight' + (FIGHTS[R.fight].boss ? ' bossroom' : '');
+  scene.className = `fight z${R.zone}` + (R.enc.kind === 'boss' ? ' bossroom' : '');
   scene.innerHTML = `${backdrop}${topBar()}
     <section id="bets"></section>
     <section id="foes"></section>
     <section id="heat"><h3>${icon('flame')}Heat <b class="n"></b></h3>
       <div class="gauge"><div class="tube">${Array.from({ length: 10 }, (_, i) => `<i data-n="${10 - i}"></i>`).join('')}</div>
       <div class="marks">
-        <p data-at="10"><b>10 The Pit Boss</b>walks in</p>
+        <p data-at="10"><b>10 The Pit Boss</b>walks in. Any more Heat burns you</p>
         <p data-at="6"><b>6 A guard joins</b>Bets pay +2</p>
-        <p data-at="3"><b>3 On guard</b>Enemies +${CFG.guardShield} Shield a turn. Bets pay +1</p>
+        <p data-at="3"><b>3 On guard</b>Enemies +${guardShield(R)} Shield a turn. Bets pay +1</p>
       </div></div>
       <button id="bribe" type="button"><b>Bribe</b> <span>${CFG.bribeCost} chips, -${CFG.bribeCool} Heat</span><kbd>T</kbd></button>
     </section>
-    <section id="me"><div class="who">${sharpArt()}</div>
+    <section id="me"><div class="who">${heroArt(R.hero)}</div>
       <div class="bar hpbar"><i></i><span></span></div>
       <div class="row"><span class="stat sh">${icon('shield')}<b></b></span><span class="stat ch">${icon('coin')}<b></b></span></div>
       <div class="inc"></div><div class="buffs"></div>
@@ -118,11 +124,13 @@ function paintFoe(id) {
   $('.fsh', el).classList.toggle('on', e.shield > 0); $('.fsh b', el).textContent = e.shield;
   $('.tags', el).innerHTML = [
     e.mark && `<span class="t-mark">Marked: your hits +${e.mark}</span>`, e.shaken && `<span class="t-shake">Shaken: its hits -${e.shaken}</span>`,
-    e.power && `<span class="t-power">Hits +${e.power}</span>`, e.stolen && `<span class="t-steal">Holding ${e.stolen} chips</span>`].filter(Boolean).join('');
+    e.power > 0 && `<span class="t-power">Hits +${e.power}</span>`, e.power < 0 && `<span class="t-shake">Hits ${e.power}</span>`, e.stolen && `<span class="t-steal">Holding ${e.stolen} chips</span>`, e.held?.length && `<span class="t-steal">Holding ${e.held.length === 1 ? 'a card' : e.held.length + ' cards'}</span>`].filter(Boolean).join('');
   const shown = { ...R, heat: V.heat };
   if (real) $('.intent', el).innerHTML = intentHtml(shown, { ...e, move: e.move ?? real.move });
+  const beat = e.flipped ? def.beat2 : def.beat, nth = { 3: 'third', 4: 'fourth' };
   if (def.trait) $('.trait', el).innerHTML = def.calls && R.combat.called
-    ? `<b class="calls ${R.combat.called}">${icon(R.combat.called)}Calls ${SUIT_NAME[R.combat.called]}s</b> Each one you play gives her ${def.calls} Shield.`
+    ? `<b class="calls ${R.combat.called}">${icon(R.combat.called)}Calls ${SUIT_NAME[R.combat.called]}s</b> Each one you play gives it ${def.calls} Shield.${def.ante ? `<br><b>Ante up.</b> No bet won this turn: it hits ${def.ante} harder.` : ''}`
+    : beat ? `<b>Keep the beat.</b> Every ${nth[beat[0]]} card you play in a turn costs you ${beat[1]} Health.`
     : `<b>${def.trait.name}.</b> ${def.trait.text}`;
 }
 function paintMe() {
@@ -133,7 +141,7 @@ function paintMe() {
   $('.ch b').textContent = V.chips;
   $('.orb b').textContent = V.energy; $('.orb').classList.toggle('none', V.energy <= 0);
   $('#p-draw b').textContent = V.drawN; $('#p-disc b').textContent = V.discN;
-  $('.buffs').innerHTML = [V.nerve && `Hits +${V.nerve}`, V.aura && `+${V.aura} Shield a turn`, V.echo && 'Next card plays twice'].filter(Boolean).map(t => `<span>${t}</span>`).join('');
+  $('.buffs').innerHTML = [R.hero === 'bouncer' && `<b>${V.grudge}</b> Grudge`, V.omens && `${V.omens} ${V.omens > 1 ? 'omens' : 'omen'} next turn`, V.nerve && `Hits +${V.nerve}`, V.rattled && `Rattled: hits -${V.rattled}`, V.spikes && `Hit back ${V.spikes}`, V.income && `+${V.income} chips a turn`, V.freeNext && 'Next card is free', V.holdShield && 'Keep Shield', V.aura && `+${V.aura} Shield a turn`, V.echo && 'Next card plays twice'].filter(Boolean).map(t => `<span>${t}</span>`).join('');
   const c = R.combat, inc = V.inc = busy ? V.inc ?? 0 : incoming(R);
   $('.inc').innerHTML = c.over ? '' : inc ? (inc > V.shield ? `<b>${inc - V.shield}</b> damage coming` : '<b class="ok">Fully blocked</b>') : '<b class="ok">No attack coming</b>';
 }
@@ -144,14 +152,14 @@ function paintHeat() {
   $('#heat').dataset.level = V.heat >= 10 ? 3 : V.heat >= 6 ? 2 : V.heat >= 3 ? 1 : 0;
   const b = $('#bribe');
   b.disabled = busy ? b.disabled : R.combat.bribed || R.heat === 0 || R.chips < CFG.bribeCost || !!R.combat.over;
-  const quiet = R.tutorial && R.fight === 0 && !R.stats.tricks;
+  const quiet = R.lesson && !R.stats.tricks;
   $('#heat').classList.toggle('hide', quiet);
 }
-const multOf = o => o.mult + heatBonus(R.heat);
-const payoff = { hp: m => `Hit every enemy for ${CFG.bloodPay * m}`, chips: m => `Win ${CFG.chipPay * m} chips`, card: m => `It returns free and plays ${m} times` };
+const multOf = o => betMult(R, o);
+const payoff = { hp: m => `Hit every enemy for ${bloodPay(R) * m}`, chips: m => `Win ${chipPay(R) * m} chips`, card: m => `It returns free and plays ${m} times` };
 function paintBets(enter) {
   const box = $('#bets'), c = R.combat;
-  const teaching = R.tutorial && c.fight === 0 && c.turn < 2;
+  const teaching = R.lesson && c.turn < 2;
   box.classList.toggle('hide', teaching);
   if (V.bet) {
     const b = V.bet, st = b.stake;
@@ -164,15 +172,15 @@ function paintBets(enter) {
     const o = c.offers[slip], m = multOf(o);
     if (stakeCard) box.innerHTML = `<h3>Stake a card</h3><div class="live"><div class="lt">${betTitle(o)}</div><p class="ask">Pick a card from your hand to put in the pot. You cannot play it unless you win.</p><div class="pays"><span class="mult big">x${m}</span><em>${payoff.card(m)}</em></div></div><button class="back" data-back type="button">Back <kbd>Esc</kbd></button>`;
     else box.innerHTML = `<h3>What will you risk?</h3><div class="lt">${betTitle(o)} <span class="mult">x${m}</span></div><div class="stakes">
-      ${[['hp', 'Q', 'heart', `${CFG.stakeHp} Health`, R.hp > CFG.stakeHp], ['chips', 'W', 'coin', `${CFG.stakeChips} chips`, R.chips >= CFG.stakeChips], ['card', 'R', 'card', 'A card', c.hand.some(k => !spec(k).junk)]]
+      ${[['hp', 'Q', 'heart', `${stakeHp(R)} Health`, R.hp > stakeHp(R)], ['chips', 'W', 'coin', `${CFG.stakeChips} chips`, R.chips >= CFG.stakeChips], ['card', 'R', 'card', 'A card', c.hand.some(k => !spec(k).junk)]]
         .map(([k, key, ic, name, ok]) => `<button type="button" class="stake k-${k}" data-stake="${k}" ${ok ? '' : 'disabled'}><span class="sk">${icon(ic)}<b>${name}</b><kbd>${key}</kbd></span><em>${ok ? payoff[k](m) : 'Not enough'}</em></button>`).join('')}
       </div><button class="back" data-back type="button">Back <kbd>Esc</kbd></button>`;
   } else {
     const open = canBet(R) && !busy;
     const list = c.offers || [];
     if (!list.length) { box.innerHTML = '<h3>Place a bet</h3>'; return; }
-    if (c.betsOpen) box.innerHTML = `<h3>Place a bet</h3><div class="slips">${list.map((o, i) => `<button type="button" class="slip ${o.mult > 2 ? 'bold' : ''}" data-slip="${i}" ${open || busy ? '' : 'disabled'} style="--i:${i}"><kbd>${'QWR'[i]}</kbd><span class="st">${betTitle(o)}</span><span class="mult ${multOf(o) > 3 ? 'big' : ''}">x${multOf(o)}</span></button>`).join('')}</div>${heatBonus(R.heat) ? `<div class="hotpay">${icon('flame')}Heat adds +${heatBonus(R.heat)} to every payout</div>` : ''}`;
-    else box.innerHTML = `<h3>No more bets</h3><p class="closed">${c.lastResult || 'Bets close when you play your first card. New ones next turn.'}</p>`;
+    if (c.betsOpen) box.innerHTML = `<h3>Place a bet</h3><div class="slips">${list.map((o, i) => `<button type="button" class="slip ${o.mult > 2 ? 'bold' : ''}" data-slip="${i}" ${open || busy ? '' : 'disabled'} style="--i:${i}"><kbd>${'QWR'[i]}</kbd><span class="st">${betTitle(o)}</span><span class="mult ${multOf(o) > 3 ? 'big' : ''}">x${multOf(o)}</span></button>`).join('')}</div>${R.hero === 'seer' && !c.before ? '<div class="hotpay">You may play one card first</div>' : ''}${heatBonus(R.heat) ? `<div class="hotpay">${icon('flame')}Heat adds +${heatBonus(R.heat)} to every payout</div>` : ''}`;
+    else box.innerHTML = `<h3>No more bets</h3><p class="closed">${c.lastResult || `Bets close when you play your ${R.hero === 'seer' ? 'second' : 'first'} card. New ones next turn.`}</p>`;
     if (enter && c.betsOpen) { $$('.slip', box).forEach((s, i) => s.animate([{ transform: 'translateX(-320px) rotate(-6deg)' }, { transform: 'translateX(12px)', offset: 0.7 }, { transform: 'none' }], { duration: 320, delay: i * 60, fill: 'backwards', easing: 'ease-out' })); }
   }
 }
@@ -229,20 +237,15 @@ function paintAim() {
     el.classList.toggle('aim', !!on);
     pre.innerHTML = '';
     if (!card || !e || e.hp <= 0) continue;
-    let sum = 0;
-    const plays = (card.plays || 1) + R.combat.echo;
-    let mark = e.mark, sh = R.combat.shield;
-    for (let p = 0; p < plays; p++) for (const f of spec(card).fx) {
-      if (f.op === 'shield') sh += f.n;
-      if (f.op === 'hit') sum += (hitValue({ ...R, heat: Math.min(10, R.heat + heatFrom(card)), combat: { ...R.combat, shield: sh } }, f) + mark) * (f.times || 1);
-      if (f.op === 'mark') mark += f.n;
-    }
-    const all = spec(card).fx.some(f => f.op === 'hit' && f.all);
+    // Ask the rules what would happen, on a copy, and add up the hits on this enemy.
+    const c = cloneRun({ ...R, events: [], map: null, deck: null, audit: undefined }), me = c.combat.enemies.find(x => x.id === e.id);
+    const all = spec(card).fx.some(f => f.all);
+    act(c, { type: 'play', hand: c.combat.hand.findIndex(k => k.uid === sel), target: all && !on ? foes[aim].id : e.id });
+    const until = c.events.findIndex(x => x.t === 'betWon'), sum = (until < 0 ? c.events : c.events.slice(0, until)).reduce((n, x) => n + (x.t === 'hit' && x.id === e.id ? x.n : 0), 0); void me;
     if (sum && (on || all)) pre.innerHTML = `<b>-${sum}</b>${sum >= e.hp + e.shield ? '<em>KNOCKOUT</em>' : ''}`;
   }
   $('#hint').textContent = card ? (foes.length > 1 ? `Click an enemy, or Tab to switch and ${H.findIndex(h => h.uid === sel) + 1} to play` : `Click the enemy, or press ${H.findIndex(h => h.uid === sel) + 1} again`) : stakeCard ? 'Pick a card to stake: click it or press its number' : '';
 }
-const heatFrom = card => (spec(card).suit === 'trick' && !(R.charms.includes('glove') && !R.combat.tricks) ? spec(card).heat : 0);
 
 function refresh() {
   V = snapshot();
@@ -270,16 +273,17 @@ async function rakeGhost(burn) {
   setTimeout(() => g.el.remove(), 230);
 }
 
+const cardFly = () => icon('card', 'gold');
 const SHOW = {
-  async turn(e) { V.energy = e.energy; V.shield = 0; V.tally = freshTally(); V.bet = null; paintMe(); pop($('.orb')); },
-  async called() { for (const id in V.foes) paintFoe(+id); const f = $('.foe.wheel'); f?.classList.add('spinning'); setTimeout(() => f?.classList.remove('spinning'), 900); },
+  async turn(e) { V.energy = e.energy; V.shield = e.shield; V.spikes = 0; V.freeNext = 0; V.holdShield = false; V.tally = freshTally(); V.bet = null; paintMe(); pop($('.orb')); },
+  async called() { for (const id in V.foes) paintFoe(+id); const f = $('.foe.wheel') || $('.foe.house'); f?.classList.add('spinning'); setTimeout(() => f?.classList.remove('spinning'), 900); },
   async draw(e) { V.drawN = e.drawLeft; V.discN = e.discard; paintMe(); makeCard(e.card, PILE.draw); void $('#hand').offsetWidth; layoutHand(); sfx('draw'); await wait(60); },
   async reshuffle() { sfx('draw'); },
   async return(e) {
     const h = makeCard(e.card, { x: 150, y: 260 }); void h.el.offsetWidth; layoutHand(); sfx('shield');
     await wait(260); const p = spot(h.el); burst(p.x, p.y, { n: 26, colors: GOLDS, speed: 330 });
   },
-  async offers(e) { busy = false; paintBets(true); busy = true; if (e.second) { sfx('bet'); await banner('<h2>Bet again?</h2><p>The Two-Headed Coin lands on its edge.</p>', 'small', 700); } },
+  async offers(e) { busy = false; paintBets(true); busy = true; if (e.second) { sfx('bet'); await banner('<h2>Bet again?</h2><p>The table is open once more.</p>', 'small', 700); } },
   async bet(e) {
     V.bet = e.bet; V.tally = freshTally(); slip = null; stakeCard = false; sfx('bet');
     if (e.bet.stake.kind === 'card') { const h = H.find(x => x.uid === e.bet.stake.card.uid); if (h) { H.splice(H.indexOf(h), 1); h.el.style.transform = 'translate(-190px,-240px) scale(.4) rotate(-14deg)'; h.el.style.opacity = 0; setTimeout(() => h.el.remove(), 260); layoutHand(); } }
@@ -288,7 +292,7 @@ const SHOW = {
     await wait(260);
   },
   async play(e) {
-    V.energy = e.energy; V.tally.cards++; const suit = spec(e.card).suit; V.tally.by[suit] = (V.tally.by[suit] || 0) + 1;
+    V.energy = e.energy; V.tally.cards++; const suit = spec(e.card).suit; V.tally.by[suit] = (V.tally.by[suit] || 0) + 1; V.tally.seq.push(suit);
     paintMe(); paintProgress(); sfx('play');
     const h = H.find(x => x.uid === e.uid);
     if (h) {
@@ -324,7 +328,7 @@ const SHOW = {
     const b = $('.body', el); await b.animate([{ transform: 'none' }, { transform: 'scaleX(0) translateY(-20px)' }], { duration: 260, easing: 'ease-in' }).finished;
     b.innerHTML = enemyArt(V.foes[e.id].kind, V.foes[e.id]); shake(16, 500); vignette('red');
     b.animate([{ transform: 'scaleX(0) translateY(-20px)' }, { transform: 'scale(1.18)' }, { transform: 'none' }], { duration: 420 });
-    await banner('<h2>She turns over</h2><p>Half the debt is gone. Now she is angry.</p>', 'redb', 1200);
+    const t = ENEMIES[V.foes[e.id].kind].flipText; await banner(`<h2>${t[0]}</h2><p>${t[1]}</p>`, 'redb', 1200); paintFoe(e.id);
   },
   async shield(e) { V.shield = e.now; V.tally.shield += e.n; paintMe(); paintProgress(); sfx('shield'); pop($('.sh'), 1.4); const p = spot($('.sh')); floatText(p.x, p.y - 20, `+${e.n}`, 'blue'); await wait(110); },
   async energy(e) { V.energy = e.now; paintMe(); pop($('.orb'), 1.4); sfx('pick'); await wait(110); },
@@ -332,6 +336,16 @@ const SHOW = {
   async hp(e) { V.hp = e.now; paintMe(); const p = spot($('.hpbar')); floatText(p.x, p.y, (e.n > 0 ? '+' : '') + e.n, e.n > 0 ? 'green' : 'blood'); await wait(90); },
   async mark(e) { V.foes[e.id].mark = e.now; paintFoe(e.id); pop($('.tags', foeEl(e.id))); await wait(60); },
   async shake(e) { V.foes[e.id].shaken = e.now; paintFoe(e.id); pop($('.intent', foeEl(e.id))); await wait(60); },
+  async grudge(e) { V.grudge = e.now; paintMe(); pop($('.buffs'), 1.15); await wait(50); },
+  async buff(e) { for (const k in e) if (k !== 't') V[k] = e[k]; paintMe(); pop($('.buffs'), 1.2); sfx(e.rattled ? 'hurt' : 'pick'); if (e.rattled) say('Rattled: your hits are weaker next turn'); await wait(80); },
+  async omen(e) { V.omens = e.n; paintMe(); pop($('.buffs'), 1.2); sfx('cool'); await wait(80); },
+  async omenLands(e) { V.omens = e.n; paintMe(); sfx('flip'); const p = spot($('.who')); burst(p.x, p.y, { n: 16, colors: ['#ffe07a', '#b57bff', '#fff'] }); floatText(p.x + 60, p.y - 30, 'Omen', 'gold'); await wait(180); },
+  async polish() { sfx('win'); burst(660, 600, { n: 40, colors: GOLDS }); for (const h of H) { const k = R.combat.hand.find(x => x.uid === h.uid); if (k) h.el.innerHTML = cardHtml({ ...k, up: true }, R); } await wait(200); },
+  async gain(e) { makeCard(e.card, { x: 640, y: 330 }); void $('#hand').offsetWidth; layoutHand(); sfx('draw'); await wait(80); },
+  async junk(e) { V.discN = e.discard; paintMe(); fly(cardFly(e.card), spot($('.body', foeEl(e.id))), PILE.disc, { ms: 380 }); say(`${CARDS[e.card].name} goes into your deck for this fight`); await wait(300); },
+  async snatch(e) { V.drawN = e.drawLeft; V.discN = e.discard; V.foes[e.id].held = [...(V.foes[e.id].held || []), e.card]; paintMe(); fly(cardFly(e.card.id), PILE.draw, spot($('.body', foeEl(e.id))), { ms: 420 }); say(`It grabs ${spec(e.card).title}`); await wait(380); paintFoe(e.id); },
+  async freed(e) { V.discN = e.discard; paintMe(); say('Your cards spill back out'); },
+  async ehealed(e) { V.foes[e.id].hp = e.hp; paintFoe(e.id); const p = spot($('.body', foeEl(e.id))); floatText(p.x, p.y, `+${e.n}`, 'green'); sfx('shield'); await wait(160); },
   async nerve(e) { V.nerve = e.now; paintMe(); pop($('.buffs')); sfx('pick'); await wait(80); },
   async aura(e) { V.aura = e.now; paintMe(); },
   async echo(e) { V.echo = e.now; paintMe(); sfx('pick'); pop($('.buffs')); await wait(80); },
@@ -355,17 +369,18 @@ const SHOW = {
   async endTurn() { $('#hint').textContent = ''; },
   async discardHand(e) { for (const h of H) { h.el.style.transform = `translate(${PILE.disc.x - 338}px,${PILE.disc.y - 590}px) scale(.2) rotate(40deg)`; h.el.style.opacity = 0; const el = h.el; setTimeout(() => el.remove(), 240); } if (H.length) sfx('draw'); H = []; V.discN = e.discard; paintMe(); await wait(170); },
   async act(e) {
-    V.foes[e.id].shield = 0; paintFoe(e.id); const el = foeEl(e.id); el.classList.add('acting'); setTimeout(() => el.classList.remove('acting'), 500);
-    if (e.move === 'jackpot') { sfx('alarm'); await wait(350); }
+    V.foes[e.id].shield = e.shield; paintFoe(e.id); const el = foeEl(e.id); el.classList.add('acting'); setTimeout(() => el.classList.remove('acting'), 500);
+    if (['jackpot', 'pop', 'twelve', 'all'].includes(e.move)) { sfx('alarm'); await wait(350); }
     $('.body', el).animate([{ transform: 'none' }, { transform: 'translateY(-14px) scale(1.05)', offset: 0.4 }, { transform: 'translateY(44px) scale(1.12)', offset: 0.7 }, { transform: 'none' }], { duration: 380 }); await wait(230);
   },
   async hurt(e) {
+    if (e.sting && e.id) { const f = foeEl(e.id); if (f) jolt($('.body', f), 6); }
     V.hp = e.hp; V.shield = e.shield; V.tally.hpLost += e.lost; paintMe(); paintProgress(); const p = spot($('.who'));
     if (e.lost) { sfx('hurt'); vignette('red'); shake(6 + e.lost * 0.7, 300); floatText(p.x, p.y - 10, `-${e.lost}`, 'big blood'); jolt($('#me'), -10); } else { sfx('block'); floatText(p.x, p.y - 10, 'Blocked', 'blue'); shake(3, 120); }
     await wait(e.lost ? 210 : 150);
   },
   async eshield(e) { V.foes[e.id].shield = e.now; paintFoe(e.id); pop($('.fsh', foeEl(e.id)), 1.5); sfx('shield'); if (e.called) { const p = spot($('.body', foeEl(e.id))); floatText(p.x, p.y, `+${e.n} Shield`, 'blue'); } await wait(100); },
-  async power(e) { V.foes[e.id].power = e.now; paintFoe(e.id); pop($('.tags', foeEl(e.id)), 1.3); if (e.ante) { const p = spot($('.body', foeEl(e.id))); floatText(p.x, p.y, 'Ante up', 'blood'); } sfx('heat'); await wait(180); },
+  async power(e) { V.foes[e.id].power = e.now; paintFoe(e.id); pop($('.tags', foeEl(e.id)), 1.3); if (e.ante || e.gloat) { const p = spot($('.body', foeEl(e.id))); floatText(p.x, p.y, e.gloat ? 'It enjoyed that' : 'Ante up', 'blood'); } sfx('heat'); await wait(180); },
   async steal(e) { V.foes[e.id].stolen = (V.foes[e.id].stolen || 0) + e.n; fly(icon('coin', 'gold'), spot($('.ch')), spot($('.body', foeEl(e.id))), { ms: 360 }); await wait(200); },
   async intent(e) { const real = R.combat.enemies.find(x => x.id === e.id); V.foes[e.id].move = real.move; V.foes[e.id].shaken = 0; paintFoe(e.id); $('.intent', foeEl(e.id)).animate([{ transform: 'scale(0)' }, { transform: 'scale(1.15)' }, { transform: 'none' }], { duration: 220 }); await wait(60); },
 
@@ -393,7 +408,7 @@ const SHOW = {
     await banner(`<h2>The house wins</h2><p>${betTitle(b)}. You lose ${b.stake.kind === 'card' ? what + ' for this fight' : 'the ' + what}.</p>`, 'lost', 1050);
     V.bet = null; paintBets();
   },
-  async betPush(e) { sfx('chips'); await banner(`<h2>Stake returned</h2><p>${e.insured ? 'Your side bet covered it.' : 'The fight ended before the bet did.'}</p>`, 'small', 750); V.bet = null; paintBets(); },
+  async betPush(e) { sfx('chips'); await banner(`<h2>Stake returned</h2><p>${e.insured ? 'You were covered this time.' : R.combat.over ? 'The fight ended before the bet did.' : 'You folded in time.'}</p>`, 'small', 750); V.bet = null; paintBets(); },
   async fightWon() { await wait(250); },
   async dead() { sfx('death'); shake(20, 700); await wait(900); },
 };
@@ -422,9 +437,9 @@ async function run(action) {
 async function endFight() {
   busy = true; pending = null;
   if (R.combat.over === 'won') {
-    const last = R.fight === FIGHTS.length - 1;
+    const last = ENEMIES[R.enc.enemies[0]].final, heal = R.enc.kind !== 'boss' && !R.charms.includes('heart');
     sfx('fanfare'); burst(640, 300, { n: 60, shape: 'chip', colors: GOLDS, speed: 700, up: 300, life: 1.3 });
-    if (!last) await banner(`<h2>Table cleared</h2><p>You catch your breath: +${CFG.afterFightHeal} Health.${R.heat > 1 ? ' Heat halves.' : ''}</p>`, 'small', 1100);
+    if (!last) await banner(`<h2>Table cleared</h2><p>${heal ? `You catch your breath: +${CFG.afterFightHeal} Health.` : ''}${R.heat > 1 ? ' Heat halves.' : ''}</p>`, 'small', 900);
     else await wait(900);
   }
   busy = false;
@@ -492,7 +507,7 @@ function pressEnd() { if (later(pressEnd)) return; if (inFight()) { sfx('click')
 
 // ---------- teaching notes ----------
 let tip = null;
-const gate = () => ({ r: R, c: R.combat, slip, lesson: R.tutorial && R.fight === 0, taught: R.tutorial });
+const gate = () => ({ r: R, c: R.combat, slip, lesson: R.lesson, taught: R.tutorial });
 function hideTip() { $('#tip').hidden = true; $$('.lit').forEach(e => e.classList.remove('lit')); }
 function markTip(id) { seenTips.add(id); }
 function tick() {
@@ -519,17 +534,17 @@ function okTip() { if (!tip?.ok || $('#tip').hidden) return false; markTip(tip.i
 // ---------- the other screens ----------
 function route() {
   over.innerHTML = ''; hideTip(); tip = null;
-  ({ fight: enterFight, card: cardScreen, charm: charmScreen, rest: restScreen, toll: tollScreen, won: endScreen, lost: endScreen })[R.screen]();
+  if (R.screen === 'fight') enterFight(); else menus[R.screen]();
 }
 async function enterFight(quick) {
-  const f = FIGHTS[R.fight], hand = R.combat.hand;
+  const f = R.enc, boss = f.kind === 'boss', hand = R.combat.hand;
   buildFight(); H = [];
   busy = true;
   paintMe(); paintHeat(); paintBets(); for (const id in V.foes) paintFoe(+id);
   if (!quick) {
-    if (f.boss) sfx('boss'); else sfx('flip');
+    if (boss) sfx('boss'); else sfx('flip');
     $$('.foe .body').forEach(b => b.animate([{ transform: 'translateY(-60px) scale(.8)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: 'ease-out' }));
-    await banner(`<small>Fight ${R.fight + 1} of ${FIGHTS.length}</small><h2>${f.place}</h2><p>${f.line}</p>`, f.boss ? 'redb' : 'intro', f.boss ? 1500 : 1150);
+    await banner(`${f.kind === 'elite' ? '<small>High roller</small>' : boss ? '<small>Boss</small>' : ''}<h2>${f.place}</h2><p>${f.line}</p>`, f.kind === 'fight' ? 'intro' : 'redb', boss ? 1500 : 1000);
   }
   for (const k of hand) { makeCard(k, PILE.draw); void $('#hand').offsetWidth; layoutHand(); sfx('draw'); await wait(60); }
   paintBets(true);
@@ -537,9 +552,8 @@ async function enterFight(quick) {
   if (pending) { const p = pending; pending = null; p(); }
 }
 const purse = () => `<div class="purse"><span class="hpv">${icon('heart')}<b>${R.hp}</b> / ${R.maxHp}</span><span class="chv">${icon('coin')}<b>${R.chips}</b> chips</span><span class="htv">${icon('flame')}<b>${R.heat}</b> Heat</span></div>`;
-function menu(cls, body, keys) {
-  scene.className = 'menu ' + cls; scene.innerHTML = `${backdrop}${topBar()}${purse()}<main>${body}</main>`; screenKeys = keys; persist();
-}
+function frame(cls, body, keys = null) { toast.className = ''; scene.className = cls; scene.innerHTML = backdrop + body; screenKeys = keys; }
+function menu(cls, body, keys) { frame(`menu z${R.zone} ${cls}`, `${topBar()}${purse()}<main>${body}</main>`, keys); persist(); }
 const once = fn => { let done; return (...a) => { if (!done && !busy) { done = true; fn(...a); } }; };
 function chooseThen(sel_, i, then) {
   busy = true; const els = $$(sel_); sfx('pick');
@@ -547,83 +561,24 @@ function chooseThen(sel_, i, then) {
   if (els[i]) { const p = spot(els[i]); burst(p.x, p.y, { n: 30, colors: GOLDS, speed: 420 }); }
   setTimeout(() => { busy = false; then(); }, 430);
 }
-function cardScreen() {
-  const pick = once(i => (i === null ? run({ type: 'card', pick: null }) : chooseThen('.offer .card', i, () => run({ type: 'card', pick: i }))));
-  menu('cards', `<h1>Take a card</h1><p class="sub">It joins your deck of ${R.deck.length} for the rest of the run.</p>
-    <div class="offer">${R.offer.map((id, i) => cardHtml({ id }, null, { key: i + 1, cls: 'big' })).join('')}</div>
-    <button class="plain" id="skip" type="button">Take nothing <kbd>0</kbd></button>`, k => { if (R.offer?.[+k - 1]) pick(+k - 1); if (k === '0') pick(null); });
-  $$('.offer .card').forEach((el, i) => { el.onclick = () => pick(i); el.style.setProperty('--i', i); }); $('#skip').onclick = () => pick(null);
-}
-function charmScreen() {
-  const pick = once(i => chooseThen('.offer .charmcard', i, () => run({ type: 'charm', pick: i })));
-  menu('charmpick', `<h1>A lucky charm</h1><p class="sub">Someone left these at the table. Pocket one for the rest of the run.</p>
-    <div class="offer">${R.offer.map((id, i) => `<button type="button" class="charmcard" style="--i:${i}">${charmArt(id)}<b>${CHARMS[id].name}</b><span>${CHARMS[id].text}</span><kbd>${i + 1}</kbd></button>`).join('')}</div>`, k => { if (R.offer?.[+k - 1]) pick(+k - 1); });
-  $$('.charmcard').forEach((el, i) => (el.onclick = () => pick(i)));
-}
-function restScreen() {
-  const heal = once(() => chooseThen('.offer .choice', 0, () => run({ type: 'heal' })));
-  menu('rest', `<h1>The back stairs</h1><p class="sub">Nobody is watching. You have time for one thing.</p><div class="offer">
-    <button type="button" class="choice heal"><span>${icon('heart')}</span><b>Rest</b><em>Heal ${Math.min(CFG.restHeal, R.maxHp - R.hp)} Health</em><kbd>1</kbd></button>
-    <button type="button" class="choice imp"><span>${icon('trick')}</span><b>Practice</b><em>Improve one card for good</em><kbd>2</kbd></button></div>`,
-    k => { if (k === '1') heal(); if (k === '2') improveScreen(); });
-  $('.heal').onclick = heal; $('.imp').onclick = () => { sfx('click'); improveScreen(); };
-}
-function improveScreen() {
-  const cards = R.deck.filter(k => !k.up), groups = [];
-  for (const k of cards) if (!groups.some(g => g.id === k.id)) groups.push(k);
-  let at = 0;
-  const done = once(uid => run({ type: 'improve', uid }));
-  const show = i => {
-    at = (i + groups.length) % groups.length; const k = groups[at];
-    $$('.mini').forEach((m, j) => m.classList.toggle('now', j === at));
-    $('.compare').innerHTML = `${cardHtml(k, null, { tag: 'div', cls: 'big' })}<div class="arrow">${icon('up')}</div>${cardHtml({ ...k, up: true }, null, { tag: 'div', cls: 'big' })}`;
-  };
-  menu('improve', `<h1>Improve a card</h1><div class="split"><div class="minis">${groups.map((k, i) => `<button type="button" class="mini ${spec(k).suit}" data-i="${i}">${icon(spec(k).suit)}${spec(k).title}${cards.filter(c => c.id === k.id).length > 1 ? ` <small>x${cards.filter(c => c.id === k.id).length}</small>` : ''}</button>`).join('')}</div>
-    <div class="cmp"><div class="compare"></div><div class="acts"><button class="plain" id="nope" type="button">Back <kbd>Esc</kbd></button><button class="gold" id="yes" type="button">Improve this card <kbd>Enter</kbd></button></div></div></div><p class="sub">Click a card on the left, or use the arrow keys.</p>`,
-    k => { if (k === 'ArrowDown' || k === 'ArrowRight') { sfx('lift'); show(at + 1); } if (k === 'ArrowUp' || k === 'ArrowLeft') { sfx('lift'); show(at - 1); } if (k === 'Escape') restScreen(); if (k === 'Enter') yes(); });
-  const yes = () => { sfx('win'); const p = spot($$('.compare .card')[1]); burst(p.x, p.y, { n: 50, colors: GOLDS }); setTimeout(() => done(groups[at].uid), 550); };
-  $$('.mini').forEach((m, i) => (m.onclick = () => { sfx('lift'); show(i); })); $('#yes').onclick = yes; $('#nope').onclick = restScreen;
-  show(0);
-}
-function tollScreen() {
-  const v = tollValue(R), spare = R.chips - CFG.tollKeep, go = once(pay => { sfx(pay ? 'chips' : 'click'); run({ type: 'toll', pay }); });
-  const debt = ENEMIES.queen.hp, off = Math.min(v, debt - Math.floor(debt / 2) - 1);
-  menu('toll', `<h1>Pay down the debt</h1><p class="sub">The Queen of Spades holds your debt of ${debt}. That is her Health. She takes a cut: ${CFG.tollRate} chips clear 1.</p><div class="offer">
-    <button type="button" class="choice paydebt"><span>${icon('coin')}</span><b>Pay ${spare} chips</b><em>She starts at ${debt - off} instead of ${debt}. You keep ${CFG.tollKeep} chips.</em><kbd>1</kbd></button>
-    <button type="button" class="choice keep"><span>${icon('trick')}</span><b>Keep your chips</b><em>Save all ${R.chips} for bets, bribes and Coin cards.</em><kbd>2</kbd></button></div>`, k => { if (k === '1') go(true); if (k === '2') go(false); });
-  $('.paydebt').onclick = () => go(true); $('.keep').onclick = () => go(false);
-}
-function endScreen() {
-  const won = R.screen === 'won', s = R.stats, f = FIGHTS[R.fight]; drop('run'); save('taught', '1');
-  save('tips', JSON.stringify([...seenTips]));
-  scene.className = 'menu ending ' + (won ? 'win' : 'loss');
-  const boss = R.combat.enemies[0];
-  scene.innerHTML = `${backdrop}<main><h1>${won ? 'Debt cleared' : 'The house wins'}</h1>
-    <p class="sub">${won ? 'The doors open. Nobody has ever seen them do that before.' : `${s.killer} finished you in ${f.place}${f.boss ? `, with ${boss.hp} debt left to pay` : ''}.`}</p>
-    <div class="recap">${[
-      [`${won ? 6 : R.fight}/6`, 'fights won'], [`${s.betsWon}/${s.bets}`, 'bets won'], [s.bestMult ? `x${s.bestMult}` : 'none', 'best payout'], [s.bestHit, 'biggest hit'], [s.topHeat, 'top Heat'], [s.tricks, 'Tricks played'], [s.turns, 'turns']].map(([a, b], i) => `<div style="--i:${i}"><b>${a}</b><span>${b}</span></div>`).join('')}</div>
-    ${R.charms.length ? `<div class="had">${R.charms.map(c => `<span>${charmArt(c)}${CHARMS[c].name}</span>`).join('')}</div>` : ''}
-    <button class="gold huge" id="again" type="button">Play again <kbd>Enter</kbd></button></main>`;
-  const go = once(() => start(false)); $('#again').onclick = go; screenKeys = k => { if (k === 'Enter' || k === ' ') go(); };
-  if (won) { sfx('win'); sfx('fanfare'); [0, 350, 700].forEach(t => setTimeout(() => burst(300 + Math.random() * 680, 260, { n: 80, shape: 'chip', colors: GOLDS, speed: 760, up: 320, life: 1.7, size: 12 }), t)); }
-}
-function titleScreen() {
-  R = null; const taught = load('taught') === '1'; let kept = null;
-  try { kept = JSON.parse(load('run')); if (!kept?.combat || !['fight', 'card', 'charm', 'rest', 'toll'].includes(kept.screen)) kept = null; } catch { kept = null; }
-  scene.className = 'menu title';
-  scene.innerHTML = `${backdrop}<main>${logoArt()}<h1>House<br>Always Wins</h1><p class="sub">You owe a debt to a casino that never lets anyone leave.</p>
-    <div class="btns">${kept ? '<button class="gold huge" id="resume" type="button">Continue your run <kbd>Enter</kbd></button>' : ''}<button class="${kept ? 'plain' : 'gold huge'}" id="go" type="button">${kept ? 'New run <kbd>N</kbd>' : 'Take a seat <kbd>Enter</kbd>'}</button></div>
-    <button class="plain small" id="alt" type="button">${taught ? 'Play with the lesson' : 'Skip the lesson'} <kbd>L</kbd></button>
-    <p class="fine">Laptop friendly: click, or use the keyboard. No real money, ever.</p></main><button id="b-mute" type="button" aria-label="Sound">${icon(sound.muted ? 'mute' : 'sound')}<kbd>M</kbd></button>`;
-  const go = once(() => start(!taught)), alt = once(() => start(taught)), res = once(() => { wake(); R = kept; R.events = []; if (R.screen === 'fight') { if (R.combat.over) { buildFight(); refresh(); endFight(); } else enterFight(true); } else route(); });
-  $('#go').onclick = go; $('#alt').onclick = alt; if (kept) $('#resume').onclick = res;
-  screenKeys = k => { if (k === 'Enter' || k === ' ') (kept ? res : go)(); if (k === 'n' && kept) go(); if (k === 'l') alt(); };
-}
-function start(lesson) {
-  wake(); if (lesson) seenTips.clear();
-  const seed = params.get('seed') || Math.random().toString(36).slice(2, 8).toUpperCase();
-  R = newRun(seed, { tutorial: lesson }); R.events = []; pending = null; persist(); route();
-}
+let meta = freshMeta();
+try { meta = { ...meta, ...JSON.parse(load('meta') || '{}') }; } catch { /* start fresh */ }
+const menus = makeMenus({
+  get R() { return R; }, get meta() { return meta; }, set keys(k) { screenKeys = k; }, lastHero: load('hero') || 'sharp',
+  frame, menu, run, once, chooseThen, say, GOLDS, muteButton,
+  saveMeta(m) { meta = m; save('meta', JSON.stringify(m)); save('taught', '1'); save('tips', JSON.stringify([...seenTips])); },
+  dropRun: () => drop('run'),
+  taught: () => load('taught') === '1',
+  kept() { try { const k = JSON.parse(load('run')); return k?.v === 2 && !['won', 'lost'].includes(k.screen) ? k : null; } catch { return null; } },
+  start(o) {
+    wake(); if (o.tutorial) seenTips.clear();
+    save('hero', o.hero);
+    const seed = o.seed || params.get('seed') || Math.random().toString(36).slice(2, 8).toUpperCase();
+    R = newRun(seed, { locked: o.daily ? [] : lockedIds(meta), ...o }); R.events = []; pending = null; persist(); route();
+  },
+  resume(k) { wake(); R = k; R.events = []; if (R.screen === 'fight') { if (R.combat.over) { buildFight(); refresh(); endFight(); } else enterFight(true); } else route(); },
+});
+function titleScreen() { R = null; menus.title(); }
 
 // ---------- overlays ----------
 function overlay(html) { sfx('click'); over.innerHTML = `<div class="sheet">${html}<button class="gold" data-close type="button">Close <kbd>Esc</kbd></button></div>`; hideTip(); }
@@ -631,16 +586,17 @@ function closeOverlay() { over.innerHTML = ''; tick(); }
 const byName = l => [...l].sort((a, b) => CARDS[a.id].suit.localeCompare(CARDS[b.id].suit) || a.id.localeCompare(b.id));
 function deckSheet() {
   if (!R) return;
-  const list = byName(R.deck), k = list.length > 14 ? 0.72 : 0.84;
-  overlay(`<h2>Your deck: ${list.length} cards</h2><div class="grid" style="--k:${k}">${list.map(c => `<div class="cell">${cardHtml(c, null, { tag: 'div' })}</div>`).join('')}</div>`);
+  const list = byName(R.deck), n = list.length, k = n > 30 ? 0.5 : n > 24 ? 0.58 : n > 14 ? 0.68 : 0.84;
+  overlay(`<h2>Your deck: ${n} cards</h2><div class="grid" style="--k:${k}">${list.map(c => `<div class="cell">${cardHtml(c, null, { tag: 'div' })}</div>`).join('')}</div>${R.charms.length ? `<div class="had list">${R.charms.map(c => `<span>${charmArt(c)}<em><b>${CHARMS[c].name}.</b> ${CHARMS[c].text}</em></span>`).join('')}</div>` : ''}`);
 }
 function helpSheet() {
   overlay(`<h2>How it works</h2><div class="help">
     <p><b>Your turn.</b> Draw 5 cards, spend 3 energy, end the turn. Shield lasts until your next turn.</p>
     <p><b>Bets.</b> Before your first card you may bet on the turn. Win and it pays the multiplier. Lose and the stake is gone. Damage bets count hits that land on Shield.</p>
     <p><b>Stakes.</b> Health wins damage to every enemy. Chips win chips. A card comes back free and plays several times; lose it and an IOU takes its place for the fight.</p>
-    <p><b>Heat.</b> Tricks raise it. A turn without Tricks cools it by ${CFG.coolClean}. A bribe cools it by ${CFG.bribeCool}. It halves after each fight. After turn ${CFG.patience}, enemies hit harder every turn. A guard and the Pit Boss can each come once a fight, and leave when the others fall.</p>
-    <p><b>Chips.</b> Use them for bets, bribes and Coin cards. Spare chips cut the final boss's Health.</p>
+    <p><b>Heat.</b> Tricks raise it. A turn without Tricks cools it by ${CFG.coolClean}. A bribe cools it by ${CFG.bribeCool}. At 10, any more burns you for 2 Health a point. It halves after each fight. After turn ${R ? patience(R) : CFG.patience}, enemies hit harder every turn. A guard and the Pit Boss can each come once a fight, and leave when the others fall.</p>
+    <p><b>Chips.</b> Use them for bets, bribes and Coin cards. Spend them in shops too. Before each boss, spare chips can cut its Health.</p>
+    ${R ? `<p><b>${HEROES[R.hero].name}: ${HEROES[R.hero].perk}.</b> ${HEROES[R.hero].perkText}</p>` : ''}
     <div class="keys"><span><kbd>1</kbd> to <kbd>9</kbd> pick a card</span><span><kbd>Q</kbd><kbd>W</kbd><kbd>R</kbd> pick a bet, then a stake</span><span><kbd>E</kbd> end turn</span><span><kbd>T</kbd> bribe</span><span><kbd>Tab</kbd> switch enemy, then the card's number again</span><span><kbd>Esc</kbd> back</span></div></div>`);
 }
 

@@ -98,49 +98,58 @@ function worth(r, id) {
   v += (0.3 - have) * 6;
   return v;
 }
+/** What the computer player does on any screen outside a fight. */
+export function menuAction(r, style = {}, rand = Math.random) {
+  const top = list => list.sort((a, b) => b[0] - a[0])[0][1], hurt = r.hp / r.maxHp;
+  switch (r.screen) {
+    case 'card': {
+      const best = top(r.offer.map((id, i) => [style.randomPicks ? rand() : (style.only ? (CARDS[id].suit === style.only) * 50 : 0) + worth(r, id) + rand() * 2.5, i]));
+      return { type: 'card', pick: r.deck.length > 24 && !style.randomPicks ? null : best };
+    }
+    case 'charm': return { type: 'charm', pick: Math.floor(rand() * r.offer.length) };
+    case 'arrive': return { type: 'arrived' };
+    case 'map': {
+      const row = r.at ? r.at.row + 1 : 0;
+      const like = { fight: 3, elite: hurt > 0.65 ? 4 : -3, shop: r.chips > 45 ? 4 : 2, rest: hurt < 0.7 ? 6 : 3, event: 3.2, boss: 0 };
+      return { type: 'go', stop: top(openStops(r).map(i => [like[r.map[row][i].type] + rand() * 1.5, i])) };
+    }
+    case 'shop': {
+      const rank = { charm: 4, heal: 3, remove: 2, card: 1 };
+      const wants = r.offer.map((g, item) => ({ g, item })).filter(({ g }) => !g.sold && g.price <= r.chips - 10 && (g.kind === 'charm' || (g.kind === 'heal' && hurt < 0.6) || (g.kind === 'card' && worth(r, g.id) > 3.6) || g.kind === 'remove')).sort((a, b) => rank[b.g.kind] - rank[a.g.kind]);
+      if (!wants.length) return { type: 'done' };
+      const weak = r.deck.find(k => CARDS[k.id].starter && !k.up && CARDS[k.id].suit === 'blade') || r.deck[0];
+      return { type: 'buy', item: wants[0].item, uid: weak.uid };
+    }
+    case 'event': {
+      if (r.result) return { type: 'done' };
+      const ok = EVENTS[r.offer].options.map((o, i) => [o, i]).filter(([o]) => !o.need || r[o.need[0]] >= o.need[1]);
+      return { type: 'choose', pick: ok[Math.floor(rand() * ok.length)][1] };
+    }
+    case 'pick': {
+      if (r.offer === 'remove' && r.deck.length <= 5) return { type: 'pick', uid: null };
+      const value = k => (CARDS[k.id].starter ? 0 : 3) + CARDS[k.id].cost;
+      const list = r.deck.filter(k => r.offer !== 'improve' || !k.up).sort((a, b) => value(b) - value(a));
+      return { type: 'pick', uid: (r.offer === 'remove' ? list.at(-1) : list[0]).uid };
+    }
+    case 'rest': return { type: hurt < 0.65 && !r.charms.includes('skeleton') ? 'heal' : 'practice' };
+    case 'toll': return { type: 'toll', pay: true };
+  }
+}
 export function playRun(r, style = {}, rand = Math.random, onTurn) {
   r.events = null;
   let guard = 0;
   while (r.screen !== 'won' && r.screen !== 'lost' && guard++ < 6000) {
-    if (r.screen === 'fight') {
-      if (r.combat.over) { onTurn?.('fight', r); act(r, { type: 'leave' }); continue; }
-      const path = planTurn(r, style);
-      let replanned = false;
-      for (const a of path) {
-        const cards = r.combat.draw.length;
-        if (!act(r, a)) break;
-        onTurn?.(a, r);
-        if (r.combat.over) break;
-        if (r.combat.draw.length !== cards || a.type === 'bet' && r.combat.returning.length) { replanned = true; break; }
-      }
-      if (!replanned && !r.combat.over) act(r, { type: 'end' });
-    } else if (r.screen === 'card') {
-      const best = r.offer.map((id, i) => [style.randomPicks ? rand() : (style.only ? (CARDS[id].suit === style.only) * 50 : 0) + worth(r, id) + rand() * 2.5, i]).sort((a, b) => b[0] - a[0])[0][1];
-      act(r, { type: 'card', pick: r.deck.length > 24 && !style.randomPicks ? null : best });
-    } else if (r.screen === 'charm') act(r, { type: 'charm', pick: Math.floor(rand() * r.offer.length) });
-    else if (r.screen === 'arrive') act(r, { type: 'arrived' });
-    else if (r.screen === 'map') {
-      const hurt = r.hp / r.maxHp, row = r.at ? r.at.row + 1 : 0;
-      const like = { fight: 3, elite: hurt > 0.65 ? 4 : -3, shop: r.chips > 45 ? 4 : 2, rest: hurt < 0.7 ? 6 : 3, event: 3.2, boss: 0 };
-      const go = openStops(r).map(i => [like[r.map[row][i].type] + rand() * 1.5, i]).sort((a, b) => b[0] - a[0])[0][1];
-      act(r, { type: 'go', stop: go });
-    } else if (r.screen === 'shop') {
-      const wants = r.offer.map((g, item) => ({ g, item })).filter(({ g }) => g.price <= r.chips - 10 && (g.kind === 'charm' || (g.kind === 'heal' && r.hp < r.maxHp * 0.6) || (g.kind === 'card' && worth(r, g.id) > 3.6) || g.kind === 'remove'));
-      for (const { g, item } of wants.sort((a, b) => 'chrc'.indexOf(a.g.kind[0]) - 'chrc'.indexOf(b.g.kind[0]))) {
-        const junk = r.deck.find(k => CARDS[k.id].starter && !k.up && CARDS[k.id].suit === 'blade') || r.deck[0];
-        if (g.price <= r.chips - 10) act(r, { type: 'buy', item, uid: junk.uid });
-      }
-      act(r, { type: 'done' });
-    } else if (r.screen === 'event') {
-      if (r.result) { act(r, { type: 'done' }); continue; }
-      const n = EVENTS[r.offer].options.length;
-      for (let t = 0; t < 20; t++) if (act(r, { type: 'choose', pick: Math.floor(rand() * n) })) break;
-    } else if (r.screen === 'pick') {
-      const list = r.deck.filter(k => r.offer !== 'improve' || !k.up).sort((a, b) => ((CARDS[b.id].starter ? 0 : 3) + CARDS[b.id].cost) - ((CARDS[a.id].starter ? 0 : 3) + CARDS[a.id].cost));
-      if (!act(r, { type: 'pick', uid: (r.offer === 'remove' ? list.at(-1) : list[0]).uid })) act(r, { type: 'pick', uid: null });
-    } else if (r.screen === 'rest') {
-      if (!(r.hp < r.maxHp * 0.65 && act(r, { type: 'heal' }))) act(r, { type: 'practice' });
-    } else if (r.screen === 'toll') act(r, { type: 'toll', pay: true });
+    if (r.screen !== 'fight') { if (!act(r, menuAction(r, style, rand))) throw new Error('refused on ' + r.screen); continue; }
+    if (r.combat.over) { onTurn?.('fight', r); act(r, { type: 'leave' }); continue; }
+    let replanned = false;
+    for (const a of planTurn(r, style)) {
+      const cards = r.combat.draw.length;
+      if (!act(r, a)) break;
+      onTurn?.(a, r);
+      if (r.combat.over) break;
+      if (r.combat.draw.length !== cards || a.type === 'bet' && r.combat.returning.length) { replanned = true; break; }
+    }
+    if (!replanned && !r.combat.over) act(r, { type: 'end' });
   }
   return r;
 }

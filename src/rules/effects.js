@@ -26,21 +26,21 @@ const say = (r, t, x) => emit(r, { t, ...x });
 export const EFFECTS = {
   hit: {
     run: (r, f, target) => { for (let i = 0; i < (f.times || 1); i++) for (const e of each(r, f, target)) hitEnemy(r, e, hitValue(r, f, e)); },
-    text: (f, v) => `Deal ${v} damage${f.times ? ` ${f.times} times` : ''}${f.all ? ' to every enemy' : ''}.${bonusText(f.bonus)}`,
+    text: (f, v) => `Deal ${v} damage${f.times ? ` ${f.times} times` : ''}${f.all ? ' to all' : ''}.${bonusText(f.bonus)}`,
   },
   vent: {
     run: (r, f, target) => {
       const n = f.n * r.combat.grudge; r.combat.grudge = 0; say(r, 'grudge', { now: 0 });
       if (n) for (const e of each(r, f, target)) hitEnemy(r, e, n + r.combat.nerve - r.combat.rattled);
     },
-    text: f => `Spend all Grudge: ${f.n} damage${f.all ? ' to every enemy' : ''} for each.`,
+    text: f => `Spend all Grudge: ${f.n} damage${f.all ? ' to all' : ''} for each.`,
   },
   shield: { run: (r, f) => gainShield(r, f.n + bonusValue(r, f.bonus)), text: (f, v) => `Gain ${v} Shield.${bonusText(f.bonus)}` },
   draw: { run: (r, f) => draw(r, f.n), text: f => `Draw ${cards(f.n)}.` },
   fetch: { run: (r, f) => fetch(r, f.suit, f.n), text: f => `Draw ${f.n} ${{ blade: 'Blades', shield: 'Shields', coin: 'Coins', trick: 'Tricks' }[f.suit]} from your deck.` },
   energy: { run: (r, f) => { r.combat.energy += f.n; say(r, 'energy', { now: r.combat.energy, n: f.n }); }, text: f => `Gain ${f.n} energy.` },
   chips: { run: (r, f) => addChips(r, f.n + bonusValue(r, f.bonus)), text: (f, v) => `Gain ${v} chips.${bonusText(f.bonus)}` },
-  income: { run: (r, f) => { r.combat.income += f.n; say(r, 'buff', { income: r.combat.income }); }, text: f => `Gain ${f.n} chips every turn this fight.` },
+  income: { run: (r, f) => { r.combat.income += f.n; say(r, 'buff', { income: r.combat.income }); }, text: f => `Gain ${f.n} chips every turn.` },
   mark: {
     run: (r, f, target) => { for (const e of each(r, f, target)) { e.mark += f.n; say(r, 'mark', { id: e.id, now: e.mark, n: f.n }); } },
     text: f => (f.all ? `Mark every enemy ${f.n}: your hits deal +${f.n}.` : `Mark ${f.n}: your hits on it deal +${f.n}.`),
@@ -54,11 +54,11 @@ export const EFFECTS = {
     text: f => `Its hits deal ${f.n} less for the whole fight.`,
   },
   nerve: { run: (r, f) => { r.combat.nerve += f.n; say(r, 'nerve', { now: r.combat.nerve, n: f.n }); }, text: f => `Your hits deal +${f.n} for this fight.` },
-  aura: { run: (r, f) => { r.combat.aura += f.n; say(r, 'aura', { now: r.combat.aura }); gainShield(r, f.n); }, text: f => `Gain ${f.n} Shield now and every turn this fight.` },
+  aura: { run: (r, f) => { r.combat.aura += f.n; say(r, 'aura', { now: r.combat.aura }); gainShield(r, f.n); }, text: f => `Gain ${f.n} Shield now and every turn.` },
   spikes: { run: (r, f) => { r.combat.spikes += f.n; say(r, 'buff', { spikes: r.combat.spikes }); }, text: f => `Until your next turn, anyone who hits you takes ${f.n}.` },
   keepshield: { run: r => { r.combat.holdShield = true; say(r, 'buff', { holdShield: true }); }, text: () => 'You keep unused Shield next turn.' },
   grudge: { run: (r, f) => addGrudge(r, f.n), text: f => `Gain ${f.n} Grudge.` },
-  grudgeaura: { run: (r, f) => { r.combat.grudgeAura += f.n; }, text: f => `Gain ${f.n} Grudge every turn this fight.` },
+  grudgeaura: { run: (r, f) => { r.combat.grudgeAura += f.n; }, text: f => `Gain ${f.n} Grudge every turn.` },
   double: { run: r => addGrudge(r, r.combat.grudge), text: () => 'Double your Grudge.' },
   heal: { run: (r, f) => heal(r, f.n + bonusValue(r, f.bonus)), text: (f, v) => `Heal ${v}.${bonusText(f.bonus)}` },
   bleed: { run: (r, f) => { const n = Math.min(r.hp - 1, f.n); if (n > 0) { changeHp(r, -n, 'self'); addGrudge(r, r.hero === 'bouncer' ? 1 : 0); } }, text: f => `Lose ${f.n} Health.` },
@@ -78,7 +78,7 @@ export const EFFECTS = {
   polish: { run: r => { for (const k of r.combat.hand) if (CARDS[k.id].up) k.up = true; say(r, 'polish'); }, text: () => 'Improve every card in your hand for this fight.' },
   token: {
     run: (r, f) => { for (let i = 0; i < f.n && r.combat.hand.length < 9; i++) { const k = { uid: r.nextUid++, id: f.id }; r.combat.hand.push(k); say(r, 'gain', { card: { ...k } }); } },
-    text: f => `Add ${f.n} ${CARDS[f.id].name}s to your hand. They cost 0 and deal 5.`,
+    text: f => `Add ${f.n} Loose Knives to your hand. They cost 0 and deal 5.`,
   },
   omen: {
     run: (r, f) => { r.combat.omens.push(f.fx); say(r, 'omen', { n: r.combat.omens.length }); },

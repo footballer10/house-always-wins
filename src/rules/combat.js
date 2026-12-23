@@ -66,6 +66,7 @@ export const creditFor = (r, card) => (r.hero === 'heiress' ? Math.max(0, costOf
 
 export function whyNot(r, card) {
   const s = spec(card), c = r.combat;
+  if (c.before >= 40) return 'The dealer has seen enough this turn';
   if (s.junk && !s.sober) return 'An IOU cannot be played';
   const credit = creditFor(r, card);
   if (!credit && costOf(r, card) > c.energy) return 'Not enough energy';
@@ -157,6 +158,8 @@ export function fetch(r, suit, n) {
   }
 }
 export function addHeat(r, n) {
+  const over = r.heat + n - CFG.heatMax;
+  if (n > 0 && over > 0 && !r.combat.over) sting(r, over * CFG.heatBurn);
   if (!n) return;
   r.heat = Math.min(CFG.heatMax, r.heat + n);
   r.stats.topHeat = Math.max(r.stats.topHeat, r.heat);
@@ -171,13 +174,13 @@ export function coolHeat(r, n) {
   if (was !== r.heat) emit(r, { t: 'heat', now: r.heat, n: r.heat - was });
 }
 
+export const fullHp = (r, kind, k = 1) => Math.round(ENEMIES[kind].hp * ZONES[r.zone].hp * (1 + 0.08 * (r.level || 0)) * k);
 function spawn(r, kind, late) {
-  const def = ENEMIES[kind], c = r.combat, z = ZONES[r.zone], hard = 1 + 0.08 * (r.level || 0);
-  let hp = Math.round(def.hp * z.hp * hard * (c.kHp || 1));
+  const def = ENEMIES[kind], c = r.combat, z = ZONES[r.zone];
+  let hp = fullHp(r, kind, c.kHp || 1);
   if (late) hp = mod(r, 'guardHp', hp);
   const e = { id: c.nextId++, kind, k: z.hit * (1 + 0.05 * (r.level || 0)) * (c.kHit || 1), hp, maxHp: hp, shield: Math.round((def.startShield || 0) * z.hp), mark: 0, shaken: 0, power: 0, step: 0, stolen: 0, held: [], move: null };
   c.enemies.push(e);
-  if (def.elite || def.boss || !late) e.step = 0;
   chooseMove(e);
   if (late) emit(r, { t: 'arrive', enemy: { ...e } });
 }

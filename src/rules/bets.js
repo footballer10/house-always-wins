@@ -31,7 +31,7 @@ export const BETS = {
     title: () => 'Take no damage', when: 'round', safeUntilHit: true,
     offer: (r, x) => {
       const inc = incoming(r) - r.combat.shield;
-      if (inc <= 0 || x.reach.shield < inc * (x.stretch ? 0.6 : 0.8)) return null;
+      if (inc <= 0 || x.reach.shield < inc * (x.stretch ? 0.6 : 0.8) || x.reach.shield > inc * 1.6) return null;
       return { p: { n: inc }, mult: x.reach.shield >= inc ? 2 : 3 };
     },
     check: t => (t.hpLost > 0 ? 'lost' : null), settle: t => t.hpLost === 0,
@@ -130,7 +130,7 @@ export const BETS = {
       const twos = SUITS.filter(s => x.inHand[s] >= 2);
       if (!twos.length || x.reach.count < 3) return null;
       const a = twos[Math.floor(x.roll() * twos.length)], others = SUITS.filter(s => s !== a && x.inHand[s]);
-      return others.length ? { p: { a, b: others[Math.floor(x.roll() * others.length)] }, mult: 2 } : null;
+      return others.length ? { p: { a, b: others[Math.floor(x.roll() * others.length)] }, mult: 3 } : null;
     },
     progress: (t, p) => {
       const want = [p.a, p.b, p.a], q = t.seq;
@@ -141,7 +141,7 @@ export const BETS = {
   },
   bust: {
     title: () => 'Empty your hand', when: 'now',
-    offer: (r, x) => (x.reach.count >= r.combat.hand.length - 1 && r.combat.hand.length >= 4 ? { p: { n: 1 }, mult: x.reach.count >= r.combat.hand.length ? 2 : 3 } : null),
+    offer: (r, x) => (x.reach.count >= r.combat.hand.length - 1 && r.combat.hand.length >= 4 ? { p: { n: 1 }, mult: 3 } : null),
     progress: (t, p, r) => [t.cards && !r.combat.hand.length ? 1 : 0, 1],
   },
   burning: {

@@ -197,4 +197,3 @@ export function cloneRun(v) {
   if (v && typeof v === 'object') { const o = {}; for (const k in v) o[k] = cloneRun(v[k]); return o; }
   return v;
 }
-void spec; void LAST_ROW; void ENEMIES;
