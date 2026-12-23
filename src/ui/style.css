@@ -175,3 +175,4 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border-radius: 5
 .sheet { max-height: 700px; } .sheet h2 { margin-bottom: 10px; } .had.list { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 24px; text-align: left; margin-bottom: 12px; font-size: 15px; line-height: 1.15; } .had.list em { font-style: normal; } .had.list b { color: var(--gold); } .had.list .charm-art { flex: none; width: 30px; height: 30px; } .grid { gap: 9px; margin-bottom: 12px; }
 
 .ends { display: block; margin-top: 3px; font-size: 15px; line-height: 1.15; color: #ffe9b8; } .live .ends { margin-top: 9px; color: #8fe0b9; }
+.news.many { grid-template-columns: 1fr 1fr; } .news.many p { font-size: 16px; padding: 5px 10px; } .news.many p:last-child:nth-child(odd) { grid-column: 1 / -1; } .ending .had.many { font-size: 14px; gap: 4px 14px; max-width: 1060px; }

@@ -49,8 +49,9 @@ export function hitValue(r, f, target) {
   return Math.max(0, mod(r, 'hit', f.n + bonusValue(r, f.bonus, target) + r.combat.nerve - r.combat.rattled));
 }
 export function moveOf(e) { return ENEMIES[e.kind].moves[e.move]; }
+export const hotHit = r => (r.heat >= CFG.heatGuard ? CFG.hotHit[r.zone] : 0);
 export function enemyHit(r, e, f) {
-  return Math.max(0, Math.round(f.n * e.k) + e.power + (f.perHeat || 0) * r.heat - e.shaken);
+  return Math.max(0, Math.round(f.n * e.k) + e.power + hotHit(r) + (f.perHeat || 0) * r.heat - e.shaken);
 }
 /** Enemy Shield and healing scale with the floor's health, gently. */
 export const shieldOf = (e, f) => Math.round(f.n * (1 + (e.k - 1) * 1.6));
@@ -114,9 +115,12 @@ export function gainShield(r, n) {
 export function hitEnemy(r, e, base, pierce) {
   if (e.hp <= 0) return;
   const c = r.combat, n = Math.max(0, base + (pierce ? 0 : e.mark));
-  const blocked = pierce ? 0 : Math.min(e.shield, n);
-  e.shield -= blocked;
-  const dealt = Math.min(e.hp, n - blocked);
+  const shielded = pierce ? 0 : Math.min(e.shield, n);
+  e.shield -= shielded;
+  // A boss cannot be taken past half Health and killed in the same turn.
+  const half = Math.floor(e.maxHp / 2), turning = ENEMIES[e.kind].loop2 && !e.flipped;
+  const dealt = e.untouchable ? 0 : Math.min(turning ? Math.max(0, e.hp - half) : e.hp, n - shielded);
+  const blocked = e.untouchable ? n : shielded;
   e.hp -= dealt;
   c.tally.dmg += n; c.tally.big = Math.max(c.tally.big, n);
   r.stats.damage += dealt; r.stats.bestHit = Math.max(r.stats.bestHit, n);
@@ -128,7 +132,7 @@ export function hitEnemy(r, e, base, pierce) {
     if (e.held?.length) { c.discard.push(...e.held.splice(0)); emit(r, { t: 'freed', discard: c.discard.length }); }
     fire(r, 'ko', e);
   } else if (ENEMIES[e.kind].loop2 && !e.flipped && e.hp <= e.maxHp / 2) {
-    e.flipped = true; e.step = 0;
+    e.flipped = true; e.step = 0; e.untouchable = c.phase === 'player';
     emit(r, { t: 'flip', id: e.id });
   }
 }
@@ -194,7 +198,12 @@ export function canBet(r) {
   const c = r.combat;
   return !c.over && c.phase === 'player' && !c.bet && c.betsOpen && c.offers.length > 0;
 }
-export const betMult = (r, offer) => mod(r, 'mult', offer.mult + heatBonus(r.heat));
+export const betMult = (r, offer) => Math.min(CFG.maxMult, mod(r, 'mult', offer.mult + heatBonus(r.heat)));
+/** What a won card stake is worth: how often the card plays, and chips for any x left over. */
+export function cardPay(r, card, mult) {
+  const most = card && spec(card).burn ? 1 : mod(r, 'cardPay', CFG.cardPlays), plays = Math.min(most, mod(r, 'cardPay', mult));
+  return { plays, chips: Math.max(0, mult - Math.min(most, CFG.cardPlays)) * CFG.extraChips };
+}
 export function reopenBets(r) {
   const c = r.combat;
   if (c.over || c.bet) return;
@@ -249,15 +258,17 @@ export function settleBet(r, result) {
     const fightOver = !mainsLeft(r);
     const prize = fightOver && endPrize(r, b.stake.kind, b.mult, b.stake.card);
     const pay = prize ? prize.pay : b.stake.kind;
-    const amount = prize ? prize.amount : pay === 'chips' ? chipPay(r) * b.mult : pay === 'hp' ? bloodPay(r) * b.mult : mod(r, 'cardPay', b.mult);
-    emit(r, { t: 'betWon', bet: b, pay, amount });
+    const amount = prize ? prize.amount : pay === 'chips' ? chipPay(r) * b.mult : pay === 'hp' ? bloodPay(r) * b.mult : cardPay(r, b.stake.card, b.mult).plays;
+    const extra = pay === 'card' ? cardPay(r, b.stake.card, b.mult).chips : 0;
+    emit(r, { t: 'betWon', bet: b, pay, amount, extra });
+    if (extra) addChips(r, extra);
     if (b.stake.kind === 'hp') changeHp(r, b.stake.n, 'stake');
     fire(r, 'betWon', b);
     if (b.stake.kind === 'chips') addChips(r, amount + b.stake.n);
     else if (prize) giveEndPrize(r, prize, b.stake.card);
     if (pay === 'hp') for (const e of living(r)) hitEnemy(r, e, amount, true);
     if (b.stake.kind === 'card' && !fightOver) {
-      const card = { ...b.stake.card, free: true, plays: (b.stake.card.plays || 1) - 1 + amount, prize: b.mult };
+      const card = { ...b.stake.card, free: true, plays: amount, prize: b.mult };
       if (c.phase === 'player' && c.hand.length < CFG.handMax) {
         c.hand.push(card);
         emit(r, { t: 'return', card: { ...card } });
@@ -352,7 +363,8 @@ export function playCard(r, i, targetId) {
   c.energy = Math.max(0, c.energy - cost); c.tally.spent += cost;
   c.hand.splice(i, 1);
   let plays = card.plays || 1;
-  if (c.echo) { plays += c.echo; c.echo = 0; }
+  if (c.echo && !s.burn) { plays += c.echo; c.echo = 0; }
+  plays = Math.min(CFG.maxPlays, plays); c.hits = 0;
   emit(r, { t: 'play', uid: card.uid, card: { ...card }, energy: c.energy, target: s.targeted ? target.id : null, plays });
   if (s.pay + credit) addChips(r, -(s.pay + credit));
   c.now = s.suit;
@@ -376,7 +388,11 @@ export function playCard(r, i, targetId) {
   c.suits[s.suit] = 1; c.tally.seq.push(s.suit);
   c.tally.cards++; c.tally.by[s.suit] = (c.tally.by[s.suit] || 0) + 1;
   for (let p = 0; p < plays; p++) {
-    if (p) emit(r, { t: 'again', n: p + 1, of: plays });
+    if (p) {
+      emit(r, { t: 'again', n: p + 1, of: plays });
+      if (s.suit === 'trick') addHeat(r, mod(r, 'heat', s.heat)); // cheating again is still cheating
+      if (c.over) return true;
+    }
     for (const f of s.fx) {
       if (!mainsLeft(r) && f.op === 'hit') break;
       EFFECTS[f.op].run(r, f, target);
@@ -407,6 +423,7 @@ export function endTurn(r) {
   const c = r.combat;
   if (c.over || c.phase !== 'player') return false;
   c.phase = 'enemy'; c.betsOpen = false;
+  for (const e of c.enemies) e.untouchable = false;
   emit(r, { t: 'endTurn' });
   checkBet(r, 'turn');
   if (finish(r)) return true;

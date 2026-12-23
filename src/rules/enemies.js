@@ -24,7 +24,7 @@ export const ENEMIES = {
   rake: { name: 'The Croupier', hp: 112, elite: true, gloat: 3, trait: { name: 'House cut', text: 'Whenever you lose a bet, it hits 3 harder for good.' }, moves: { sweep: mv('Sweep the Table', hit(7, { times: 2 })), take: mv('Rake It In', hit(12), { op: 'steal', n: 8 }), smile: mv('Thin Smile', sh(10), hit(9)) }, loop: ['sweep', 'take', 'smile'] },
   queen: {
     name: 'The Queen of Spades', hp: 200, boss: true, ante: 1, trait: { name: 'Ante up', text: 'Every turn you do not win a bet, she hits 1 harder.' },
-    flipText: ['She turns over', 'Half her Health is gone. Now she is angry.'],
+    flipText: ['She turns over', 'Half her Health is gone. Now she is angry.', 'her'],
     moves: { court: mv('Royal Slap', hit(14)), spades: mv('Three of Spades', hit(5, { times: 3 })), curtsy: mv('Cold Curtsy', sh(14), hit(9)), off: mv('Heads Will Roll', hit(23)), rain: mv('Rain of Spades', hit(4, { times: 5 })), crown: mv('Sharpen the Crown', hit(12), pw(2)) },
     loop: ['court', 'spades', 'curtsy'], loop2: ['off', 'crown', 'rain'],
   },
@@ -40,7 +40,7 @@ export const ENEMIES = {
   mask: { name: 'The Masquerade', hp: 82, elite: true, copycat: 2, trait: { name: 'Copycat', text: 'Every card you play gives it 2 Shield.' }, moves: { bow: mv('Deep Bow', hit(14)), whirl: mv('Whirl', hit(6, { times: 3 })), reveal: mv('Unmask', hit(9), pw(2)) }, loop: ['bow', 'whirl', 'reveal'] },
   piano: {
     name: 'The Grand Maestro', hp: 188, boss: true, beat: [4, 4], beat2: [3, 4], trait: { name: 'Keep the beat', text: '' },
-    flipText: ['The tempo doubles', 'Now every third card costs you.'],
+    flipText: ['The tempo doubles', 'Now every third card costs you.', 'him'],
     moves: { scale: mv('Scales', hit(4, { times: 4 })), chord: mv('Heavy Chord', hit(17)), rest: mv('Rest', sh(15), hit(8)), crash: mv('Slam the Lid', hit(25)), trill: mv('Trill', hit(3, { times: 7 })), swell: mv('Swell', hit(12), pw(2)) },
     loop: ['scale', 'chord', 'rest'], loop2: ['crash', 'trill', 'swell'],
   },
@@ -56,7 +56,7 @@ export const ENEMIES = {
   trophy: { name: 'The Trophy', hp: 100, elite: true, grow: 1, trait: { name: 'Sore winner', text: 'Hits 1 harder every turn.' }, moves: { boast: mv('Boast', hit(10), sh(10)), swing: mv('Handles', hit(6, { times: 2 })), crush: mv('Lap of Honour', hit(18)) }, loop: ['boast', 'swing', 'crush'] },
   house: {
     name: 'The House', hp: 214, boss: true, final: true, ante: 2, calls: 3, trait: { name: 'The house rules', text: '' },
-    flipText: ['The lights go red', 'The House has never been this far behind.'],
+    flipText: ['The lights go red', 'The House has never been this far behind.', 'it'],
     moves: { doors: mv('Revolving Doors', hit(5, { times: 3 })), rules: mv('House Rules', hit(12), { op: 'heat', n: 1 }), chandelier: mv('Chandelier', hit(19)), locks: mv('Lock the Doors', sh(16), hit(10)), all: mv('ALL IN', hit(29)), neon: mv('Neon Storm', hit(4, { times: 6 })), debt: mv('Compound the Debt', hit(12), pw(2)) },
     loop: ['doors', 'rules', 'chandelier', 'locks'], loop2: ['all', 'neon', 'debt'],
   },
@@ -75,14 +75,14 @@ export const ZONES = [
     boss: { ...E('The High Table', 'She has never folded.', 'queen'), kHp: 0.95, kHit: 0.92 },
   },
   {
-    name: 'The Supper Club', line: 'Dinner is served. You are late.', hp: 1.6, hit: 1.3,
+    name: 'The Supper Club', line: 'Dinner is served. You are late.', hp: 1.75, hit: 1.4,
     easy: [E('The Long Bar', 'What will you be having?', 'shaker'), E('Table Nine', 'Work from the outside in.', 'fork', 'spoon')],
     hard: [E('The Wine Cellar', 'Stand well back.', 'bottle'), E('The Kitchen', 'Today it is choosing you.', 'lobster'), E('The Stage', 'This one goes out to nobody.', 'mic'), E('The Alcove', 'Romantic, in a way.', 'candelabra')],
     elite: [E('The Pastry Counter', 'There is always room for more.', 'cart'), E('The Ballroom', 'Who invited you?', 'mask')],
     boss: { ...E('Centre Stage', 'He only plays requests from the dead.', 'piano'), kHp: 0.84, kHit: 0.7 },
   },
   {
-    name: 'The Penthouse', line: 'Nobody up here has ever paid for anything.', hp: 2.1, hit: 1.5,
+    name: 'The Penthouse', line: 'Nobody up here has ever paid for anything.', hp: 2.4, hit: 1.68,
     easy: [E('The Study', 'Do not touch the desk.', 'cigar'), E('The Dressing Room', 'A matching pair.', 'linkl', 'linkr')],
     hard: [E('The Strongroom', 'It opens for no one.', 'vault'), E('The Landing', 'It is later than you think.', 'clock'), E('The Powder Room', 'You look tired.', 'mirror'), E('The Trading Floor', 'It only charges upward.', 'bull')],
     elite: [E('The Counting Room', 'Every chip is accounted for.', 'ledger'), E('The Hall of Winners', 'There is one name on every plaque.', 'trophy')],

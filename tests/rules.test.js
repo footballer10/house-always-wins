@@ -11,6 +11,7 @@ import { incoming, startFight, stakeHp, bloodPay, whyNot } from '../src/rules/co
 import { makeMap, openStops, LAST_ROW } from '../src/rules/map.js';
 import { STEPS, finishRun, lockedIds, freshMeta, dailyRun, heroOpen } from '../src/rules/unlocks.js';
 import { playRun, planTurn } from '../src/rules/bot.js';
+import { cardPay, enemyHit, moveOf } from '../src/rules/combat.js';
 import { CFG } from '../src/rules/config.js';
 
 const card = (id, extra) => ({ uid: Math.floor(Math.random() * 1e9), id, ...extra });
@@ -120,6 +121,29 @@ test('a bet that ends the fight pays something that lasts', () => {
   // won back mid-turn, then the fight ends before it is played
   r = table(['quickcut', 'quickcut', 'cover'], { ...dmg(6), mult: 3 }); r.combat.hand[2] = { ...r.deck.find(k => k.id === 'cover') }; const uid = r.combat.hand[2].uid;
   bet(r, 'card', 2); act(r, { type: 'play', hand: 0 }); foe(r).hp = 1; act(r, { type: 'play', hand: 0 }); assert.equal(r.combat.over, 'won'); assert.equal(r.deck.find(k => k.uid === uid).up, true);
+});
+test('a won card is strong but limited: 3 plays, never for once-a-fight cards, spare x pays chips', () => {
+  const r = table(['quickcut'], null);
+  assert.deepEqual(cardPay(r, card('fifthace'), 2), { plays: 2, chips: 0 });
+  assert.deepEqual(cardPay(r, card('fifthace'), 5), { plays: 3, chips: 2 * CFG.extraChips });
+  assert.equal(cardPay(r, card('whet'), 5).plays, 1);
+  addCharm(r, 'cuff'); assert.equal(cardPay(r, card('fifthace'), 5).plays, 4); assert.equal(cardPay(r, card('fifthace'), 2).plays, 3); assert.equal(cardPay(r, card('whet'), 5).plays, 1);
+});
+test('a repeated Trick adds its Heat every time, and doubling skips once-a-fight cards', () => {
+  let r = table(['smoke']); r.combat.hand[0].plays = 3; act(r, { type: 'play', hand: 0 }); assert.equal(r.heat, 3 * spec({ id: 'smoke' }).heat);
+  r = table(['sleight', 'whet', 'quickcut']); const hp = foe(r).hp; for (const id of ['sleight', 'whet', 'quickcut']) act(r, { type: 'play', hand: r.combat.hand.findIndex(k => k.id === id) });
+  assert.equal(r.combat.nerve, 2); assert.equal(foe(r).hp, hp - 16);
+});
+test('bets never pay more than the limit, however often they are raised', () => {
+  const r = table(['raise', 'cover'], { ...dmg(99), mult: 5 }); bet(r, 'chips'); r.combat.hand[0].plays = 3; act(r, { type: 'play', hand: 0 }); assert.equal(r.combat.bet.mult, CFG.maxMult);
+});
+test('high Heat makes every hit on you harder', () => {
+  const r = table(['cover']), e = foe(r), f = moveOf(e).fx[0], calm = enemyHit(r, e, f); r.heat = CFG.heatGuard; assert.equal(enemyHit(r, e, f), calm + CFG.hotHit[0]);
+});
+test('no boss can be killed in one turn: it is untouchable once it turns', () => {
+  const r = table(['bigcut', 'bigcut', 'cover'], null, 'sharp', ['queen']), e = foe(r); r.combat.nerve = 9999; r.combat.energy = 9;
+  act(r, { type: 'play', hand: 0 }); act(r, { type: 'play', hand: 0 }); assert.equal(e.hp, Math.floor(e.maxHp / 2)); assert.equal(e.flipped, true);
+  r.maxHp = r.hp = 999; act(r, { type: 'end' }); r.combat.hand = [card('bigcut')]; act(r, { type: 'play', hand: 0 }); assert.equal(r.combat.over, 'won');
 });
 test('a thief gives stolen chips back when knocked out', () => {
   const r = table(['quickcut']); Object.assign(foe(r), { kind: 'nickel', hp: 1, stolen: 5 });

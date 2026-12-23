@@ -49,7 +49,7 @@ const early = [
 export default [
   ...early.map(card => ({ hero: 'sharp', ...card, rare: ['fix', 'bigcut'].includes(card.id) })),
   b('acehigh', 'Ace High', 1, 'card 65 38 0 spade 1.4', [H(6, { bonus: B('tricks', 5) })], [H(9, { bonus: B('tricks', 6) })]),
-  b('fifthace', 'Fifth Ace', 2, 'card 36 40 -30 spade|card 56 36 -10 heart|card 76 36 10 spade|card 96 40 30 heart', [H(5, T(5))], [H(6, T(5))], { rare: true }),
+  b('fifthace', 'Fifth Ace', 2, 'card 36 40 -30 spade|card 56 36 -10 heart|card 76 36 10 spade|card 96 40 30 heart', [H(4, T(5))], [H(5, T(5))], { rare: true }),
   s('alibi', 'Airtight Alibi', 1, 'bubble 65 34', [S(5, B('tricks', 4))], [S(7, B('tricks', 5))]),
   c('launder', 'Clean the Money', 1, 'bill 45 38|puff 92 42', [E('chips', 6, { bonus: B('heat', 2) }), E('cool', 2)], [E('chips', 10, { bonus: B('heat', 2) }), E('cool', 3)]),
   b('undercut', 'Undercut', 1, 'card 44 38 -20 spade|knife 90 38 30', [H(7, { bonus: B('heat', 1) })], [H(10, { bonus: B('heat', 1) })]),

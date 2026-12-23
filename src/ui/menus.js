@@ -141,8 +141,8 @@ export function makeMenus(g) {
     frame('menu ending ' + (won ? 'win' : 'loss'), `<main><h1>${won ? 'Debt cleared' : 'The house wins'}</h1>
       <p class="sub">${won ? 'The doors open. Nobody has ever seen them do that before.' : `${s.killer} finished you in ${R.enc.place}${boss ? `, with ${foe.hp} debt left to pay` : ''}.`}</p>
       <div class="recap">${[[res.points, R.daily ? 'daily score' : res.points > best ? 'points, a new best' : 'points'], [R.fights + (won ? 0 : 0), 'fights won'], [`${s.betsWon}/${s.bets}`, 'bets won'], [s.bestMult ? `x${s.bestMult}` : 'none', 'best payout'], [s.bestHit, 'biggest hit'], [s.tricks, 'Tricks played'], [s.turns, 'turns']].map(([a, b], i) => `<div style="--i:${i}"><b>${a}</b><span>${b}</span></div>`).join('')}</div>
-      ${R.charms.length ? `<div class="had">${R.charms.map(c => `<span>${charmArt(c)}${CHARMS[c].name}</span>`).join('')}</div>` : ''}
-      ${res.news.length ? `<div class="news">${res.news.map(n => `<p>${icon('trick')}${n}</p>`).join('')}</div>` : ''}
+      ${R.charms.length ? `<div class="had${R.charms.length > 6 ? ' many' : ''}">${R.charms.map(c => `<span>${charmArt(c)}${CHARMS[c].name}</span>`).join('')}</div>` : ''}
+      ${res.news.length ? `<div class="news${res.news.length > 3 ? ' many' : ''}">${res.news.map(n => `<p>${icon('trick')}${n}</p>`).join('')}</div>` : ''}
       ${step ? `<div class="nextup"><span>Next finds at ${step.at} points</span><div class="prog"><i style="width:${100 * (res.meta.points - from) / (step.at - from)}%"></i><span>${res.meta.points} / ${step.at}</span></div></div>` : ''}
       <div class="btns"><button class="gold huge" id="again" type="button">Play again <kbd>Enter</kbd></button><button class="plain" id="home" type="button">Title <kbd>Esc</kbd></button></div></main>`);
     const go = once(() => pickHero()), home = once(() => title()); $('#again').onclick = go; $('#home').onclick = home;

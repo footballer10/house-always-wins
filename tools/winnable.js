@@ -13,6 +13,6 @@ if (isMainThread) {
   console.log(`${need.length - lost.length} of ${need.length} seeds won; hardest needed ${Math.max(...need.map(x => x.t))} tries; not won: ${lost.map(x => x.k).join() || 'none'}`);
 } else for (let k = workerData.i; k < workerData.seeds; k += workerData.n) {
   let t = 0;
-  for (let a = 1; a <= workerData.tries && !t; a++) { const d = { rng: { x: k * 991 + a * 77 } }; if (playRun(newRun('w' + k, { hero: ['sharp', 'bouncer', 'heiress', 'seer'][k % 4] }), { width: 6, randomPicks: a % 2 === 0 }, () => next(d, 'x')).screen === 'won') t = a; }
+  for (let a = 1; a <= workerData.tries && !t; a++) { const d = { rng: { x: k * 991 + a * 77 } }; if (playRun(newRun('w' + k, { hero: ['sharp', 'bouncer', 'heiress', 'seer'][k % 4] }), { width: 24, randomPicks: a % 2 === 0 }, () => next(d, 'x')).screen === 'won') t = a; }
   parentPort.postMessage({ k, t });
 }

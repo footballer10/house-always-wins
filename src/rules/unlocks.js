@@ -35,7 +35,8 @@ export function finishRun(old, r) {
   }
   m.best[r.hero] = Math.max(m.best[r.hero] || 0, pts);
   if (r.daily) m.daily[r.daily] = Math.max(m.daily[r.daily] || 0, pts);
-  for (const h in HERO_NEEDS) if (!heroOpen({ ...freshMeta(), ...old }, h) && heroOpen(m, h)) news.push(`New character: ${HEROES[h].name}`);
+  const came = Object.keys(HERO_NEEDS).filter(h => !heroOpen({ ...freshMeta(), ...old }, h) && heroOpen(m, h)).map(h => HEROES[h].name);
+  if (came.length) news.push(`New character${came.length > 1 ? 's' : ''}: ${came.join(', ').replace(/, ([^,]*)$/, ' and $1')}`);
   for (const s of STEPS) if (((old && old.points) || 0) < s.at && m.points >= s.at) news.push(`New finds: ${s.cards.map(c => CARDS[c].name).join(', ')} and ${CHARMS[s.charm].name}`);
   return { meta: m, points: pts, news };
 }

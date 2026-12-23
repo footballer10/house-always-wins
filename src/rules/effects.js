@@ -1,6 +1,7 @@
 // One entry per card effect: how it runs, and how it reads on the card.
 // Adding a card usually needs no code; adding a new kind of effect needs one entry here.
 import { hitEnemy, gainShield, draw, addHeat, coolHeat, addChips, changeHp, heal, living, settleBet, reopenBets, emit, hitValue, bonusValue, addGrudge, fetch } from './combat.js';
+import { CFG } from './config.js';
 import { CARDS } from './cards/index.js';
 
 const each = (r, f, target) => (f.all ? living(r) : target && target.hp > 0 ? [target] : living(r).slice(0, 1));
@@ -25,7 +26,7 @@ const say = (r, t, x) => emit(r, { t, ...x });
 
 export const EFFECTS = {
   hit: {
-    run: (r, f, target) => { for (let i = 0; i < (f.times || 1); i++) for (const e of each(r, f, target)) hitEnemy(r, e, hitValue(r, f, e)); },
+    run: (r, f, target) => { for (let i = 0; i < (f.times || 1); i++) for (const e of each(r, f, target)) { const n = hitValue(r, f, e); r.combat.hits++; hitEnemy(r, e, n); } },
     text: (f, v) => `Deal ${v} damage${f.times ? ` ${f.times} times` : ''}${f.all ? ' to all' : ''}.${bonusText(f.bonus)}`,
   },
   vent: {
@@ -66,14 +67,14 @@ export const EFFECTS = {
   burnheat: { run: (r, f) => { const n = r.heat * f.n; coolHeat(r, r.heat); if (n) for (const e of living(r)) hitEnemy(r, e, n + r.combat.nerve - r.combat.rattled); }, text: f => `Lose all Heat. Deal ${f.n} damage to every enemy for each.` },
   raise: {
     needsBet: true,
-    run: (r, f) => { const b = r.combat.bet; if (b) { b.mult += f.n; say(r, 'raise', { mult: b.mult }); } },
+    run: (r, f) => { const b = r.combat.bet; if (b) { b.mult = Math.min(CFG.maxMult, b.mult + f.n); say(r, 'raise', { mult: b.mult }); } },
     text: f => `Your live bet pays x${f.n} more.`,
   },
   insure: { run: r => { const b = r.combat.bet; if (b) { b.insured = true; say(r, 'insure'); } }, text: () => 'If your live bet loses, you keep the stake.' },
   fix: { needsBet: true, run: r => { if (r.combat.bet) settleBet(r, 'won'); }, text: () => 'Win your live bet right now.' },
   fold: { needsBet: true, run: r => { if (r.combat.bet) settleBet(r, 'push'); }, text: () => 'Call off your live bet and take the stake back.' },
   reopen: { needsNoBet: true, run: r => reopenBets(r), text: () => 'Place another bet this turn.' },
-  twice: { run: r => { r.combat.echo++; say(r, 'echo', { now: r.combat.echo }); }, text: () => 'The next card you play this turn plays twice.' },
+  twice: { run: r => { r.combat.echo++; say(r, 'echo', { now: r.combat.echo }); }, text: () => 'Your next card plays twice. Not once-a-fight cards.' },
   free: { run: r => { r.combat.freeNext++; say(r, 'buff', { freeNext: r.combat.freeNext }); }, text: () => 'The next card you play this turn costs no energy.' },
   polish: { run: r => { for (const k of r.combat.hand) if (CARDS[k.id].up) k.up = true; say(r, 'polish'); }, text: () => 'Improve every card in your hand for this fight.' },
   token: {

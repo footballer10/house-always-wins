@@ -79,11 +79,16 @@ export function planTurn(r, style = {}) {
       const v = endScore(s), n = { s, path: [...node.path, a], v };
       if (v > best.v + 1e-9) best = n;
       // A live bet looks bad until it is won, so give it room in the beam.
-      n.h = v + s.combat.energy * 2.5 + (s.combat.bet ? { hp: 15, chips: 10, card: 10 }[s.combat.bet.stake.kind] : 0);
+      n.h = v + s.combat.energy * 2.5 + (s.combat.bet ? { hp: 15, chips: 10, card: style.plan ? 24 : 10 }[s.combat.bet.stake.kind] : 0);
+      // a cheat sees what a won card is worth before playing it
+      if (style.plan) for (const k of s.combat.hand) if (k.plays > 1) n.h += Math.min(60, k.plays * (4 + 4 * spec(k).cost));
       if (!s.combat.over) nextBeam.push(n);
     }
     nextBeam.sort((a, b) => b.h - a.h);
-    beam = nextBeam.slice(0, depth ? width : width * 2);
+    if (style.plan) { // keep the best few of every bet, so one safe bet cannot crowd out the rest
+      const by = {}; beam = [];
+      for (const n of nextBeam) { const b = n.path.find(a => a.type === 'bet'), k = b ? `${b.offer}${b.stake.kind}${b.stake.hand ?? ''}` : '-'; by[k] = (by[k] || 0) + 1; if (by[k] <= (depth < 4 ? 4 : 2) || beam.length < width) beam.push(n); if (beam.length >= width * 3) break; }
+    } else beam = nextBeam.slice(0, depth ? width : width * 2);
   }
   return best.path;
 }
@@ -100,6 +105,31 @@ function worth(r, id) {
 }
 /** What the computer player does on any screen outside a fight. */
 export function menuAction(r, style = {}, rand = Math.random) {
+  return (style.plan && planned(r, style.plan)) || usual(r, style, rand);
+}
+/** Someone out to break the game: only takes what the plan wants, throws out starting cards, hunts charms. */
+function planned(r, plan) {
+  const want = id => { const i = plan.want.indexOf(id); return i < 0 ? 0 : plan.want.length - i; };
+  const junk = () => r.deck.filter(k => !want(k.id)).sort((a, b) => (CARDS[b.id].starter ? 1 : 0) - (CARDS[a.id].starter ? 1 : 0) || (CARDS[b.id].suit === 'shield') - (CARDS[a.id].suit === 'shield'))[0];
+  const best = list => list.filter(x => x[0] > 0).sort((a, b) => b[0] - a[0])[0]?.[1];
+  switch (r.screen) {
+    case 'card': { const i = best(r.offer.map((id, n) => [want(id), n])); return { type: 'card', pick: i ?? null }; }
+    case 'charm': { const i = best(r.offer.map((id, n) => [plan.charms.length - plan.charms.indexOf(id) * (plan.charms.includes(id) ? 1 : 1e9), n])); return i === undefined ? null : { type: 'charm', pick: i }; }
+    case 'shop': {
+      const g = r.offer.map((o, item) => ({ o, item })).filter(({ o }) => !o.sold && o.price <= r.chips - 10);
+      const rank = o => (o.kind === 'card' ? want(o.id) * 3 : o.kind === 'charm' ? (plan.charms.includes(o.id) ? 40 : 1) : o.kind === 'remove' ? (junk() && r.deck.length > 6 ? 12 : 0) : r.hp < r.maxHp * 0.5 ? 20 : 0);
+      const i = best(g.map(({ o, item }) => [rank(o), item]));
+      return i === undefined ? { type: 'done' } : { type: 'buy', item: i, uid: junk()?.uid };
+    }
+    case 'pick': {
+      if (r.offer === 'remove') return r.deck.length <= 5 || !junk() ? null : { type: 'pick', uid: junk().uid };
+      const k = r.deck.filter(c => !c.up).sort((a, b) => want(b.id) - want(a.id))[0];
+      return k && want(k.id) ? { type: 'pick', uid: k.uid } : null;
+    }
+  }
+  return null;
+}
+function usual(r, style, rand) {
   const top = list => list.sort((a, b) => b[0] - a[0])[0][1], hurt = r.hp / r.maxHp;
   switch (r.screen) {
     case 'card': {
